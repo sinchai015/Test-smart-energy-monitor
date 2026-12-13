@@ -1,1545 +1,812 @@
 <!DOCTYPE html>
-<html lang="th" class="dark">
+<html lang="th">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Smart Energy Monitor Dashboard (ESP32 + PZEM-004T + 6x CT)</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                screens: {
-                    'xs': '400px',
-                    'sm': '640px',
-                    'md': '768px',
-                    'lg': '1024px',
-                    'xl': '1280px',
-                },
-                extend: {
-                    colors: {
-                        brand: {
-                            50: '#f0f9ff',
-                            500: '#0ea5e9',
-                            600: '#0284c7',
-                            900: '#0c4a6e',
-                        },
-                        darkbg: '#0f172a',
-                        cardbg: '#1e293b',
-                    },
-                    fontFamily: {
-                        sans: ['Prompt', 'Sarabun', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-    <style>
-        * { box-sizing: border-box; }
-        html, body {
-            font-family: 'Prompt', sans-serif;
-            background-color: #0f172a;
-            color: #f8fafc;
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            max-width: 100vw;
-            overflow-x: hidden;
-        }
-        .glass-card {
-            background: rgba(30, 41, 59, 0.75);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(51, 65, 85, 0.8);
-        }
-        .glow-cyan { box-shadow: 0 0 15px rgba(14, 165, 233, 0.2); }
-        .glow-amber { box-shadow: 0 0 15px rgba(245, 158, 11, 0.2); }
-        .glow-rose { box-shadow: 0 0 15px rgba(244, 63, 94, 0.2); }
-        
-        .chart-box {
-            position: relative;
-            width: 100%;
-            height: 290px;
-            max-height: 340px;
-        }
-        
-        ::-webkit-scrollbar { width: 5px; height: 5px; }
-        ::-webkit-scrollbar-track { background: #0f172a; }
-        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: #0ea5e9; }
-
-        input[type="date"], input[type="time"] { color-scheme: dark; }
-
-        .range-btn-active {
-            background-color: #0ea5e9 !important;
-            color: #ffffff !important;
-            font-weight: 600;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3-Phase Energy Monitor (PZEM-6L24) - โหมดจำลองข้อมูล 2 เดือน</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { sans: ['Prompt', 'sans-serif'] } } }
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: 'Prompt', sans-serif; transition: background-color 0.2s, color 0.2s; }
+    .chart-box { position: relative; width: 100%; height: 290px; }
+  </style>
 </head>
-<body class="min-h-screen flex flex-col justify-between antialiased selection:bg-sky-500 selection:text-white w-full overflow-x-hidden">
+<body class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col">
 
-    <header class="sticky top-0 z-40 glass-card border-b border-slate-700/80 px-3 sm:px-6 py-2.5 w-full">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
-            <div class="flex items-center space-x-2.5 min-w-0">
-                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-emerald-400 flex items-center justify-center text-slate-950 font-bold text-lg sm:text-xl shadow-lg shadow-sky-500/20 shrink-0">
-                    <i class="fa-solid fa-bolt"></i>
-                </div>
-                <div class="truncate">
-                    <h1 class="text-base sm:text-lg lg:text-xl font-bold bg-gradient-to-r from-sky-400 via-teal-300 to-emerald-400 bg-clip-text text-transparent truncate">
-                        Smart Energy Monitor
-                    </h1>
-                    <p class="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5">
-                        <span class="truncate"><i class="fa-solid fa-microchip text-sky-400"></i> ESP32</span>
-                        <span class="relative flex h-2 w-2 ml-1">
-                            <span id="sync-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span id="sync-dot" class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                        </span>
-                        <span id="data-updated-time" class="text-slate-300 font-medium text-[10px] sm:text-xs">กำลังดึงข้อมูล...</span>
-                    </p>
-                </div>
-            </div>
-
-            <nav class="hidden md:flex items-center space-x-1 bg-slate-900/80 p-1.5 rounded-xl border border-slate-800">
-                <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 bg-sky-500 text-white shadow-md">
-                    <i class="fa-solid fa-chart-line mr-1"></i> ภาพรวม
-                </button>
-                <button onclick="switchTab('subcircuits')" id="nav-subcircuits" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-slate-200 hover:bg-slate-800">
-                    <i class="fa-solid fa-diagram-project mr-1"></i> วงจรย่อย 6 ช่อง
-                </button>
-                <button onclick="switchTab('tariff')" id="nav-tariff" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-slate-200 hover:bg-slate-800">
-                    <i class="fa-solid fa-calculator mr-1"></i> คำนวณค่าไฟ
-                </button>
-                <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-slate-200 hover:bg-slate-800">
-                    <i class="fa-solid fa-gear mr-1"></i> ตั้งค่า <i class="fa-solid fa-lock text-[10px] ml-1 text-amber-400"></i>
-                </button>
-            </nav>
-
-            <div class="flex items-center space-x-2 shrink-0">
-                <button id="admin-status-badge" onclick="openLoginModal()" class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition-all flex items-center gap-1.5">
-                    <i class="fa-solid fa-user-shield"></i> <span id="admin-badge-text" class="hidden xs:inline">เข้าสู่ระบบ Admin</span><span class="xs:hidden">Admin</span>
-                </button>
-            </div>
+  <!-- Top Header -->
+  <header class="bg-gradient-to-r from-emerald-700 to-teal-600 text-white shadow-lg sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-amber-300 text-xl">
+          <i class="fa-solid fa-bolt"></i>
         </div>
-
-        <div class="flex md:hidden mt-2 pt-1.5 border-t border-slate-800/80 justify-around text-[11px] w-full">
-            <button onclick="switchTab('dashboard')" id="mobile-nav-dashboard" class="mobile-nav-btn p-1.5 text-sky-400 font-semibold flex flex-col items-center"><i class="fa-solid fa-chart-line text-sm mb-0.5"></i> ภาพรวม</button>
-            <button onclick="switchTab('subcircuits')" id="mobile-nav-subcircuits" class="mobile-nav-btn p-1.5 text-slate-400 hover:text-slate-200 flex flex-col items-center"><i class="fa-solid fa-diagram-project text-sm mb-0.5"></i> CT 6 ช่อง</button>
-            <button onclick="switchTab('tariff')" id="mobile-nav-tariff" class="mobile-nav-btn p-1.5 text-slate-400 hover:text-slate-200 flex flex-col items-center"><i class="fa-solid fa-calculator text-sm mb-0.5"></i> คำนวณไฟ</button>
-            <button onclick="switchTab('settings')" id="mobile-nav-settings" class="mobile-nav-btn p-1.5 text-slate-400 hover:text-slate-200 flex flex-col items-center"><i class="fa-solid fa-gear text-sm mb-0.5"></i> ตั้งค่า</button>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-wide">3-PHASE ENERGY MONITOR</h1>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-400 text-slate-900 shadow-sm">
+              <i class="fa-solid fa-flask mr-1"></i>โหมดจำลองข้อมูล (Simulated Data: 4 จุดวัด / 60 วัน)
+            </span>
+          </div>
+          <p class="text-xs text-emerald-100">PZEM-6L24 Multi-Point IoT Dashboard (Google Sheets Simulation)</p>
         </div>
-    </header>
+      </div>
 
-    <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 flex-grow w-full">
-
-        <!-- ================= TAB 1: REAL-TIME DASHBOARD ================= -->
-        <div id="tab-dashboard" class="tab-content space-y-4 sm:space-y-6">
-            <div class="grid grid-cols-2 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4 w-full">
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-sky-500">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">แรงดันไฟฟ้า</span>
-                        <i class="fa-solid fa-plug text-sky-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-voltage" class="text-xl sm:text-2xl font-bold text-white font-mono">0.0</span>
-                        <span class="text-xs text-slate-400">V</span>
-                    </div>
-                    <p id="status-voltage-text" class="text-[10px] text-emerald-400 mt-0.5 truncate"><i class="fa-solid fa-circle-check"></i> ปกติ (190-230V)</p>
-                </div>
-
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-amber-500">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">กระแสไฟฟ้ารวม</span>
-                        <i class="fa-solid fa-bolt-lightning text-amber-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-current-total" class="text-xl sm:text-2xl font-bold text-amber-300 font-mono">0.00</span>
-                        <span class="text-xs text-slate-400">A</span>
-                    </div>
-                    <p class="text-[10px] text-slate-400 mt-0.5 truncate">เมน PZEM-004T</p>
-                </div>
-
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-emerald-500 glow-cyan">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">กำลังไฟปัจจุบัน</span>
-                        <i class="fa-solid fa-gauge-high text-emerald-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-power-total" class="text-xl sm:text-2xl font-bold text-emerald-400 font-mono">0</span>
-                        <span class="text-xs text-slate-400">W</span>
-                    </div>
-                    <p id="val-power-kw" class="text-[10px] text-emerald-400 mt-0.5 truncate">0.00 kW</p>
-                </div>
-
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-indigo-500">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">Power Factor</span>
-                        <i class="fa-solid fa-wave-square text-indigo-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-pf" class="text-xl sm:text-2xl font-bold text-indigo-300 font-mono">0.00</span>
-                        <span class="text-xs text-slate-400">PF</span>
-                    </div>
-                    <p id="val-freq" class="text-[10px] text-slate-400 mt-0.5 truncate">0.0 Hz</p>
-                </div>
-
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-purple-500">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">พลังงานไฟฟ้ารวม</span>
-                        <i class="fa-solid fa-charging-station text-purple-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-kwh-total" class="text-xl sm:text-2xl font-bold text-purple-300 font-mono">0.00</span>
-                        <span class="text-xs text-slate-400">kWh</span>
-                    </div>
-                    <p id="val-kwh-month-sub" class="text-[10px] text-purple-300 mt-0.5 truncate">เดือนนี้ใช้ไป: 0.00 kWh</p>
-                </div>
-
-                <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 border-l-rose-500 glow-rose col-span-2 xs:col-span-2 sm:col-span-1">
-                    <div class="flex justify-between items-start">
-                        <span class="text-[11px] sm:text-xs text-slate-400">ประมาณการค่าไฟ</span>
-                        <i class="fa-solid fa-baht-sign text-rose-400 text-sm sm:text-base"></i>
-                    </div>
-                    <div class="mt-1.5 flex items-baseline gap-1">
-                        <span id="val-est-cost" class="text-xl sm:text-2xl font-bold text-rose-400 font-mono">0.00</span>
-                        <span class="text-xs text-slate-400">บาท</span>
-                    </div>
-                    <p class="text-[10px] text-rose-300 mt-0.5 truncate">คิดแบบขั้นบันได (เดือนนี้)</p>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 w-full">
-                <div class="lg:col-span-2 glass-card p-4 sm:p-5 rounded-xl sm:rounded-2xl flex flex-col justify-between w-full min-w-0">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                        <div>
-                            <h2 class="text-sm sm:text-base font-semibold text-slate-200 flex items-center gap-2">
-                                <i class="fa-solid fa-chart-area text-sky-400"></i> กราฟกำลังไฟฟ้า (Power Trend - Watt)
-                            </h2>
-                            <p id="main-chart-description" class="text-[11px] text-slate-400">แสดงข้อมูลประวัติย้อนหลังจริงจาก Google Sheets</p>
-                        </div>
-
-                        <div class="flex items-center space-x-1 bg-slate-900/90 p-1 rounded-lg border border-slate-800 shrink-0 self-start sm:self-auto">
-                            <button onclick="setMainTimeRange('24h')" id="main-range-24h" class="range-btn-main range-btn-active px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                                24 ชม. (รายวัน)
-                            </button>
-                            <button onclick="setMainTimeRange('7d')" id="main-range-7d" class="range-btn-main px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                                7 วัน (รายสัปดาห์)
-                            </button>
-                            <button onclick="setMainTimeRange('30d')" id="main-range-30d" class="range-btn-main px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                                30 วัน (รายเดือน)
-                            </button>
-                        </div>
-                    </div>
-                    <div class="chart-box">
-                        <canvas id="realtimeChart"></canvas>
-                    </div>
-                </div>
-
-                <div class="glass-card p-4 sm:p-5 rounded-xl sm:rounded-2xl flex flex-col justify-between w-full">
-                    <div class="flex justify-between items-center mb-3">
-                        <h2 class="text-sm sm:text-base font-semibold text-slate-200 flex items-center gap-1.5">
-                            <i class="fa-solid fa-sitemap text-amber-400"></i> โหลดวงจรย่อย CT 6 ช่อง
-                        </h2>
-                        <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full border border-slate-700">Max Warn</span>
-                    </div>
-                    <div id="ct-cards-container" class="space-y-2 overflow-y-auto max-h-[260px] pr-1"></div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ================= TAB 2: SUB-CIRCUITS ANALYSIS ================= -->
-        <div id="tab-subcircuits" class="tab-content hidden space-y-4 sm:space-y-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 glass-card p-4 rounded-xl sm:rounded-2xl">
-                <div>
-                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-diagram-project text-sky-400"></i> รายละเอียดวงจรย่อย CT 6 ช่อง (Branch Circuits)
-                    </h2>
-                    <p class="text-[11px] sm:text-xs text-slate-400">ตรวจสอบกระแสไฟฟ้า กำลังไฟฟ้า และสัดส่วนภาระไฟแต่ละโซนบ้าน</p>
-                </div>
-                <div class="sm:text-right">
-                    <span class="text-[11px] text-slate-400 block">กำลังไฟฟ้ารวมวงจรย่อย:</span>
-                    <span id="sub-total-power" class="text-lg sm:text-xl font-bold text-sky-400 font-mono">0 W</span>
-                </div>
-            </div>
-
-            <div id="subcircuits-detail-grid" class="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 w-full"></div>
-
-            <div class="glass-card p-4 sm:p-5 rounded-xl sm:rounded-2xl space-y-3 w-full">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                    <div>
-                        <h3 class="text-sm sm:text-base font-semibold text-slate-200 flex items-center gap-2">
-                            <i class="fa-solid fa-chart-line text-teal-400"></i> วิเคราะห์กำลังไฟฟ้าแต่ละวงจรย่อย (Watt)
-                        </h3>
-                        <p id="sub-chart-description" class="text-[11px] text-slate-400">เปรียบเทียบแนวโน้มกำลังไฟฟ้า CT1–CT6 จาก Google Sheets</p>
-                    </div>
-
-                    <div class="flex items-center space-x-1 bg-slate-900/90 p-1 rounded-lg border border-slate-800 shrink-0">
-                        <button onclick="setSubTimeRange('24h')" id="sub-range-24h" class="range-btn-sub range-btn-active px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                            24 ชม. (รายวัน)
-                        </button>
-                        <button onclick="setSubTimeRange('7d')" id="sub-range-7d" class="range-btn-sub px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                            7 วัน (รายสัปดาห์)
-                        </button>
-                        <button onclick="setSubTimeRange('30d')" id="sub-range-30d" class="range-btn-sub px-2.5 py-1 rounded text-[11px] text-slate-400 hover:text-white transition-all">
-                            30 วัน (รายเดือน)
-                        </button>
-                    </div>
-                </div>
-                <div class="chart-box" style="height: 320px;">
-                    <canvas id="subcircuitBarChart"></canvas>
-                </div>
-            </div>
-        </div>
-
-        <!-- ================= TAB 3: TARIFF & COST CALCULATOR ================= -->
-        <div id="tab-tariff" class="tab-content hidden space-y-4 sm:space-y-6">
-            <div class="glass-card p-4 sm:p-5 rounded-xl sm:rounded-2xl border-l-4 border-l-emerald-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                <div>
-                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-calculator text-emerald-400"></i> คำนวณค่าไฟฟ้าแบบขั้นบันได (Progressive Electricity Tariff)
-                    </h2>
-                    <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">คำนวณจากผลต่างหน่วยไฟฟ้าที่ใช้จริง (คอลัมน์ H) ประจำเดือนจาก Google Sheets</p>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <label class="text-xs text-slate-300 font-medium"><i class="fa-solid fa-calendar-days text-emerald-400 mr-1"></i>เลือกเดือน:</label>
-                    <select id="tariff-month-select" onchange="calculateTariffForMonth(this.value)" class="bg-slate-900 text-xs text-emerald-400 font-bold border border-emerald-500/50 rounded-xl px-3 py-2 focus:outline-none cursor-pointer shadow-md">
-                        <option value="current">เดือนปัจจุบัน (คอลัมน์ H)</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 w-full">
-                <div class="lg:col-span-2 glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4">
-                    <h3 class="text-sm sm:text-base font-semibold text-slate-200 border-b border-slate-800 pb-2.5 flex items-center justify-between">
-                        <span><i class="fa-solid fa-receipt text-amber-400 mr-1.5"></i>รายละเอียดการคิดค่าไฟประจำเดือน (<span id="selected-month-label" class="text-emerald-400">เดือนปัจจุบัน</span>)</span>
-                        <span class="text-xs font-normal text-slate-400">หน่วยที่ใช้จริง (คอลัมน์ H): <strong id="calc-total-kwh" class="text-sky-400 font-mono text-sm">0.00</strong> kWh</span>
-                    </h3>
-
-                    <div class="space-y-2.5 text-xs sm:text-sm">
-                        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex justify-between items-center">
-                            <div>
-                                <span class="font-medium text-slate-200">ขั้นที่ 1: 0 - 200 หน่วย</span>
-                                <p class="text-[11px] text-slate-400">ใช้อยู่: <span id="tier1-used" class="text-sky-400">0.00</span> หน่วย @ <span id="tier1-rate-display" class="text-slate-300">3.2484</span> บาท</p>
-                            </div>
-                            <span id="tier1-cost" class="font-mono font-semibold text-emerald-400">0.00 บาท</span>
-                        </div>
-                        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex justify-between items-center">
-                            <div>
-                                <span class="font-medium text-slate-200">ขั้นที่ 2: 201 - 400 หน่วย</span>
-                                <p class="text-[11px] text-slate-400">ใช้อยู่: <span id="tier2-used" class="text-sky-400">0.00</span> หน่วย @ <span id="tier2-rate-display" class="text-slate-300">4.2218</span> บาท</p>
-                            </div>
-                            <span id="tier2-cost" class="font-mono font-semibold text-emerald-400">0.00 บาท</span>
-                        </div>
-                        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex justify-between items-center">
-                            <div>
-                                <span class="font-medium text-slate-200">ขั้นที่ 3: มากกว่า 400 หน่วยขึ้นไป</span>
-                                <p class="text-[11px] text-slate-400">ใช้อยู่: <span id="tier3-used" class="text-sky-400">0.00</span> หน่วย @ <span id="tier3-rate-display" class="text-slate-300">4.4217</span> บาท</p>
-                            </div>
-                            <span id="tier3-cost" class="font-mono font-semibold text-slate-500">0.00 บาท</span>
-                        </div>
-                    </div>
-
-                    <div class="border-t border-slate-800 pt-3 grid grid-cols-2 gap-3 text-xs">
-                        <div class="bg-slate-900/50 p-2.5 rounded-xl border border-slate-800">
-                            <span class="text-slate-400 text-[11px] block">ค่าบริการรายเดือน:</span>
-                            <span class="text-xs sm:text-sm font-semibold text-slate-200">38.22 บาท</span>
-                        </div>
-                        <div class="bg-slate-900/50 p-2.5 rounded-xl border border-slate-800">
-                            <span class="text-slate-400 text-[11px] block">ค่า FT (0.3972 บาท/หน่วย):</span>
-                            <span id="ft-total-cost" class="text-xs sm:text-sm font-semibold text-slate-200">0.00 บาท</span>
-                        </div>
-                    </div>
-
-                    <div class="p-3.5 rounded-xl bg-gradient-to-r from-rose-950/40 via-purple-950/40 to-slate-900 border border-rose-500/30 flex justify-between items-center">
-                        <div>
-                            <span class="text-[10px] sm:text-xs text-rose-300 font-medium uppercase tracking-wider block">สุทธิประมาณการค่าไฟฟ้าเดือนนี้</span>
-                            <span class="text-[10px] text-slate-400">(รวมค่าบริการ + FT + VAT 7%)</span>
-                        </div>
-                        <span id="total-bill-grand" class="text-lg sm:text-2xl font-bold text-rose-400 font-mono">0.00 บาท</span>
-                    </div>
-                </div>
-
-                <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl flex flex-col justify-between">
-                    <h3 class="text-sm sm:text-base font-semibold text-slate-200 mb-2 flex items-center gap-2">
-                        <i class="fa-solid fa-chart-pie text-purple-400"></i> สัดส่วนค่าไฟแบ่งตาม CT ลูกย่อย
-                    </h3>
-                    <div class="chart-box my-auto">
-                        <canvas id="costDistributionChart"></canvas>
-                    </div>
-                    <p class="text-[10px] text-slate-400 text-center mt-2">* คำนวณตามสัดส่วนกำลังไฟฟ้าของแต่ละวงจรย่อย</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- ================= TAB 4: SYSTEM SETTINGS ================= -->
-        <div id="tab-settings" class="tab-content hidden space-y-4 sm:space-y-6">
-            <div id="settings-lock-screen" class="glass-card p-6 sm:p-8 rounded-xl sm:rounded-2xl text-center space-y-4 max-w-xl mx-auto my-6 sm:my-12 border border-amber-500/30">
-                <div class="w-14 h-14 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-full flex items-center justify-center text-2xl mx-auto glow-amber">
-                    <i class="fa-solid fa-lock"></i>
-                </div>
-                <h2 class="text-lg sm:text-xl font-bold text-white">ต้องการสิทธิ์ Admin เข้าสู่ระบบ</h2>
-                <p class="text-xs text-slate-400">กรุณาเข้าสู่ระบบด้วยรหัสผ่านผู้ดูแลระบบ (VRU6823271) เพื่อเข้าถึงการตั้งค่าระบบ</p>
-                <button onclick="openLoginModal()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition-all">
-                    <i class="fa-solid fa-key mr-2"></i> ป้อนรหัสผ่าน Admin
-                </button>
-            </div>
-
-            <div id="settings-authorized-panel" class="hidden space-y-4 sm:space-y-6">
-                <div class="glass-card p-4 sm:p-5 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-3 border-l-4 border-l-amber-500">
-                    <div>
-                        <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                            <i class="fa-solid fa-sliders text-amber-400"></i> ตั้งค่าการทำงานของระบบ (Admin Panel)
-                        </h2>
-                        <p class="text-xs text-slate-400">ซิงค์ตรงกับโครงสร้างแผ่นงาน Settings ใน Google Sheets</p>
-                    </div>
-                    <button onclick="adminLogout()" class="px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 text-xs font-semibold transition-all shrink-0">
-                        <i class="fa-solid fa-right-from-bracket mr-1.5"></i> ออกจากระบบ Admin
-                    </button>
-                </div>
-
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 w-full">
-
-                    <!-- 1. Protection Limits -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4 border-l-4 border-l-rose-500">
-                        <h3 class="text-sm sm:text-base font-semibold text-rose-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-shield-halved text-rose-400"></i> ตั้งค่าขีดจำกัดแจ้งเตือนไฟฟ้าเมนหลัก
-                        </h3>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">Voltage MAX Warn (V):</label>
-                                <input type="number" id="cfg-v-max" value="230" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-rose-500 focus:outline-none">
-                            </div>
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">Voltage MIN Warn (V):</label>
-                                <input type="number" id="cfg-v-min" value="190" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-rose-500 focus:outline-none">
-                            </div>
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">Current MAX Warn (A):</label>
-                                <input type="number" id="cfg-i-max" value="30" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-rose-500 focus:outline-none">
-                            </div>
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">Frequency MAX Warn (Hz):</label>
-                                <input type="number" id="cfg-freq-max" value="52" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-rose-500 focus:outline-none">
-                            </div>
-                            <div class="space-y-1 sm:col-span-2">
-                                <label class="text-slate-300 font-medium">Frequency MIN Warn (Hz):</label>
-                                <input type="number" id="cfg-freq-min" value="40" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-rose-500 focus:outline-none">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 2. Google Sheets Interval & URL -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4 border-l-4 border-l-sky-500">
-                        <h3 class="text-sm sm:text-base font-semibold text-sky-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-table text-sky-400"></i> ตั้งค่ารอบส่งข้อมูลไป Google Sheets (GAS)
-                        </h3>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">ช่วงเวลา On-Peak (นาที/ครั้ง):</label>
-                                <input type="number" id="cfg-interval-onpeak" value="15" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-sky-500 focus:outline-none">
-                            </div>
-                            <div class="space-y-1">
-                                <label class="text-slate-300 font-medium">ช่วงเวลา Off-Peak (นาที/ครั้ง):</label>
-                                <input type="number" id="cfg-interval-offpeak" value="30" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:border-sky-500 focus:outline-none">
-                            </div>
-                        </div>
-                        <div class="space-y-1 text-xs pt-1">
-                            <label class="text-slate-300 font-medium">Google Apps Script Web App URL:</label>
-                            <input type="text" id="cfg-gas-url" value="https://script.google.com/macros/s/AKfycby8XyHlsp-TzUK1mTOW_gm3n6UgC4N7u-8oYcE5t34ywwUje-_eBjUb9QKPxSCRUcgThw/exec" class="w-full bg-slate-900 border border-rose-500/40 rounded-xl px-3 py-2 text-slate-300 font-mono text-xs focus:border-rose-500 focus:outline-none shadow-sm">
-                            <p class="text-[11px] text-amber-400 pt-1 flex items-center gap-1.5">
-                                <i class="fa-solid fa-triangle-exclamation"></i>
-                                <span>เป็นส่วนสำคัญห้ามปรับเปลี่ยน หากแก้ไขผิดจะทำให้เชื่อมต่อ Google Sheets และบันทึกข้อมูลไม่ได้</span>
-                            </p>
-                        </div>
-                    </div>
-
-                    <!-- 3. LINE & Telegram Connection -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4">
-                        <h3 class="text-sm sm:text-base font-semibold text-emerald-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-bell text-emerald-400"></i> ช่องทางการเชื่อมต่อการแจ้งเตือน (LINE Messaging API / Telegram)
-                        </h3>
-
-                        <div class="space-y-1.5 border-b border-slate-800 pb-3">
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs font-semibold text-slate-200 flex items-center gap-2">
-                                    <i class="fa-brands fa-line text-emerald-400 text-base"></i> เปิดใช้งาน LINE Messaging API
-                                </span>
-                                <label class="relative inline-flex items-center cursor-pointer">
-                                    <input type="checkbox" id="cfg-line-enable" class="sr-only peer">
-                                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-                                </label>
-                            </div>
-                            <input type="password" id="cfg-line-token" placeholder="LINE Messaging API Channel Access Token" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-300 font-mono focus:border-emerald-500 focus:outline-none">
-                        </div>
-
-                        <div class="space-y-1.5 pt-1">
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs font-semibold text-slate-200 flex items-center gap-2">
-                                    <i class="fa-brands fa-telegram text-sky-400 text-base"></i> เปิดใช้งาน Telegram Bot
-                                </span>
-                                <label class="relative inline-flex items-center cursor-pointer">
-                                    <input type="checkbox" id="cfg-telegram-enable" class="sr-only peer">
-                                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-500"></div>
-                                </label>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <input type="password" id="cfg-telegram-bot" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-300 font-mono focus:border-sky-500 focus:outline-none" placeholder="Telegram Bot Token">
-                                <input type="password" id="cfg-telegram-chat" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-300 font-mono focus:border-sky-500 focus:outline-none" placeholder="Chat ID">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 4. Scheduled Alerts & Reports -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4 border-l-4 border-l-amber-500">
-                        <h3 class="text-sm sm:text-base font-semibold text-amber-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-clock text-amber-400"></i> การตั้งค่าข้อความและเวลาแจ้งเตือน
-                        </h3>
-
-                        <div class="space-y-1.5 border-b border-slate-800 pb-3">
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
-                                    <i class="fa-solid fa-power-off text-amber-400"></i> 1. แจ้งเตือนครั้งแรก (First-Time Boot)
-                                </span>
-                                <label class="relative inline-flex items-center cursor-pointer">
-                                    <input type="checkbox" id="cfg-firstsend-enable" class="sr-only peer">
-                                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
-                                </label>
-                            </div>
-                            <textarea id="cfg-firstsend-msg" rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-xs text-slate-200 focus:border-amber-500 focus:outline-none" placeholder="ข้อความแจ้งเตือนครั้งแรก...">⚡ [System Boot] ระบบ Smart Energy Monitor (ESP32) เริ่มทำงานเรียบร้อยแล้ว สถานะบอร์ด: ONLINE</textarea>
-                        </div>
-
-                        <div class="space-y-1.5 border-b border-slate-800 pb-3">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
-                                    <i class="fa-solid fa-sun text-amber-400"></i> 2. แจ้งเตือนตอนเช้า (เช็คสถานะออนไลน์)
-                                </span>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[10px] text-slate-400">เวลา:</span>
-                                    <input type="time" id="cfg-timer-morning-report" value="07:00" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-400 font-mono focus:border-sky-500 focus:outline-none">
-                                </div>
-                            </div>
-                            <input type="text" id="cfg-morning-report-msg" value="สถานะบอร์ด: ONLINE" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:border-sky-500 focus:outline-none">
-                        </div>
-
-                        <div class="space-y-1.5 pt-1">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">
-                                    <i class="fa-solid fa-moon text-indigo-400"></i> 3. แจ้งเตือนตอนเย็น (สรุปรายงานประจำวัน)
-                                </span>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[10px] text-slate-400">เวลา:</span>
-                                    <input type="time" id="cfg-timer-daily-report" value="18:00" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-indigo-400 font-mono focus:border-indigo-500 focus:outline-none">
-                                </div>
-                            </div>
-                            <input type="text" id="cfg-daily-report-msg" value="สรุปรายงานประจำวัน" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none">
-                        </div>
-                    </div>
-
-                    <!-- 5. Tariff Rate -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4 border-l-4 border-l-indigo-500">
-                        <h3 class="text-sm sm:text-base font-semibold text-indigo-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-tags text-indigo-400"></i> ตั้งค่าอัตราค่าไฟฟ้าพื้นฐาน (บาท/หน่วย)
-                        </h3>
-                        <div class="space-y-3 text-xs">
-                            <div class="flex items-center justify-between gap-2">
-                                <label class="text-slate-300">0 - 200 หน่วยแรก (Tariff_Tier1_Rate):</label>
-                                <input type="number" step="0.0001" id="cfg-rate-t1" value="3.2484" class="w-28 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1 text-white font-mono text-right focus:border-indigo-500 focus:outline-none">
-                            </div>
-                            <div class="flex items-center justify-between gap-2">
-                                <label class="text-slate-300">201 - 400 หน่วยถัดไป (Tariff_Tier2_Rate):</label>
-                                <input type="number" step="0.0001" id="cfg-rate-t2" value="4.2218" class="w-28 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1 text-white font-mono text-right focus:border-indigo-500 focus:outline-none">
-                            </div>
-                            <div class="flex items-center justify-between gap-2">
-                                <label class="text-slate-300">ส่วนที่เกิน 400 หน่วยขึ้นไป (Tariff_Tier3_Rate):</label>
-                                <input type="number" step="0.0001" id="cfg-rate-t3" value="4.4217" class="w-28 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1 text-white font-mono text-right focus:border-indigo-500 focus:outline-none">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 6. CT Names & CT Warn Limits -->
-                    <div class="glass-card p-4 sm:p-6 rounded-xl sm:rounded-2xl space-y-4 border-l-4 border-l-purple-500 lg:col-span-2">
-                        <h3 class="text-sm sm:text-base font-semibold text-purple-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-                            <i class="fa-solid fa-pen-to-square text-purple-400"></i> ตั้งชื่อโหลดวงจรย่อย และขีดจำกัดกระแสเกิน (CT1 - CT6 Warn)
-                        </h3>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 1 (GPIO 36)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT1_Name):</label>
-                                    <input type="text" id="cfg-ct1-name" value="ปลั๊ก ชั้น 1" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT1_Warn - A):</label>
-                                    <input type="number" id="cfg-ct1-warn" value="15" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 2 (GPIO 39)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT2_Name):</label>
-                                    <input type="text" id="cfg-ct2-name" value="ปลั๊ก ชั้น 2" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT2_Warn - A):</label>
-                                    <input type="number" id="cfg-ct2-warn" value="15" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 3 (GPIO 34)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT3_Name):</label>
-                                    <input type="text" id="cfg-ct3-name" value="แสงสว่างรวม" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT3_Warn - A):</label>
-                                    <input type="number" id="cfg-ct3-warn" value="10" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 4 (GPIO 35)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT4_Name):</label>
-                                    <input type="text" id="cfg-ct4-name" value="แอร์ 1" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT4_Warn - A):</label>
-                                    <input type="number" id="cfg-ct4-warn" value="7" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 5 (GPIO 32)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT5_Name):</label>
-                                    <input type="text" id="cfg-ct5-name" value="แอร์ 2" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT5_Warn - A):</label>
-                                    <input type="number" id="cfg-ct5-warn" value="7" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-
-                            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
-                                <span class="font-bold text-sky-400 block">CT 6 (GPIO 33)</span>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">ชื่อวงจร (CT6_Name):</label>
-                                    <input type="text" id="cfg-ct6-name" value="เครื่องทำน้ำอุ่น 1" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-                                </div>
-                                <div>
-                                    <label class="text-slate-400 block text-[10px]">เตือนกระแสเกิน (CT6_Warn - A):</label>
-                                    <input type="number" id="cfg-ct6-warn" value="12" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-mono">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                </div>
-
-                <div class="glass-card p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-3 border border-emerald-500/30">
-                    <span id="save-status-msg" class="text-xs text-slate-400 text-center sm:text-left">กดปุ่มเพื่อบันทึกการตั้งค่าทั้งหมดส่งไปยัง Google Sheets</span>
-                    <button id="btn-save-settings" onclick="saveAllSettings()" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-floppy-disk"></i> บันทึกการตั้งค่าทั้งหมด
-                    </button>
-                </div>
-            </div>
-        </div>
-
-    </main>
-
-    <!-- Admin Login Modal -->
-    <div id="login-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 hidden">
-        <div class="glass-card border border-slate-700 rounded-2xl p-5 sm:p-6 max-w-sm w-full space-y-4 shadow-2xl relative">
-            <button onclick="closeLoginModal()" class="absolute top-3.5 right-3.5 text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
-
-            <div class="text-center space-y-2">
-                <div class="w-12 h-12 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-xl flex items-center justify-center text-xl mx-auto">
-                    <i class="fa-solid fa-user-shield"></i>
-                </div>
-                <h3 class="text-base sm:text-lg font-bold text-white">เข้าสู่ระบบผู้ดูแลระบบ</h3>
-                <p class="text-xs text-slate-400">กรอกรหัสผ่าน Admin เพื่อจัดการระบบ</p>
-            </div>
-
-            <div class="space-y-3">
-                <div>
-                    <label class="text-xs text-slate-300 block mb-1">รหัสผ่าน (Admin Password):</label>
-                    <input type="password" id="login-password-input" placeholder="ป้อนรหัสผ่าน..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:border-amber-500 focus:outline-none">
-                </div>
-                <p id="login-error-msg" class="text-xs text-rose-400 hidden"><i class="fa-solid fa-circle-exclamation mr-1"></i> รหัสผ่านไม่ถูกต้อง!</p>
-                <button onclick="submitAdminLogin()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-sm hover:from-amber-600 hover:to-amber-700 transition-all">
-                    ตกลงเข้าสู่ระบบ
-                </button>
-            </div>
-        </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="deviceSelect" onchange="onDeviceChange()" class="bg-white/15 border border-white/30 text-white text-xs sm:text-sm rounded-xl px-3 py-1.5 focus:outline-none">
+          <option value="" class="text-slate-800">กำลังโหลดจุดวัด...</option>
+        </select>
+        <button onclick="loadData(true)" class="px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-semibold flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-rotate" id="spinIcon"></i> รีเฟรช
+        </button>
+        <button onclick="toggleTheme()" class="px-3 py-1.5 rounded-xl bg-slate-900/30 hover:bg-slate-900/50 text-xs font-semibold transition">
+          <i class="fa-solid fa-circle-half-stroke"></i> ธีม
+        </button>
+      </div>
     </div>
 
-    <script>
-        let isAdminLoggedIn = false;
-        const ADMIN_PASSWORD_REQ = "VRU6823271";
-        const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycby8XyHlsp-TzUK1mTOW_gm3n6UgC4N7u-8oYcE5t34ywwUje-_eBjUb9QKPxSCRUcgThw/exec";
+    <!-- Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-4 pb-2 flex gap-2 overflow-x-auto text-xs sm:text-sm">
+      <button onclick="switchTab('overview')" id="tab-btn-overview" class="tab-btn px-4 py-1.5 rounded-lg font-semibold bg-white text-emerald-700 shadow">
+        <i class="fa-solid fa-chart-pie mr-1"></i> ภาพรวมทุกจุดวัด
+      </button>
+      <button onclick="switchTab('detail')" id="tab-btn-detail" class="tab-btn px-4 py-1.5 rounded-lg font-medium text-emerald-100 hover:bg-white/10">
+        <i class="fa-solid fa-table-cells mr-1"></i> ข้อมูลละเอียด 3 เฟส &amp; กราฟย้อนหลัง
+      </button>
+      <button onclick="switchTab('history')" id="tab-btn-history" class="tab-btn px-4 py-1.5 rounded-lg font-medium text-emerald-100 hover:bg-white/10">
+        <i class="fa-solid fa-clock-rotate-left mr-1"></i> ตารางข้อมูลย้อนหลัง (CSV)
+      </button>
+    </div>
+  </header>
 
-        const chartColors = ['#0ea5e9', '#38bdf8', '#2dd4bf', '#f59e0b', '#fbbf24', '#f43f5e'];
+  <main class="max-w-7xl w-full mx-auto px-4 py-5 flex-grow space-y-5">
 
-        let currentMainTimeRange = '24h';
-        let currentSubTimeRange = '24h';
+    <!-- ================= TAB 1: OVERVIEW (MULTI-DEVICE) ================= -->
+    <section id="tab-overview" class="tab-pane space-y-5">
+      <!-- Global KPIs -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div class="text-xs text-slate-500 dark:text-slate-400">กำลังไฟจริงรวมทุกจุด (Active)</div>
+          <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1" id="kpi-total-kw">0.00 kW</div>
+          <div class="text-[11px] text-slate-400 mt-1" id="kpi-total-kva">Apparent: 0.00 kVA</div>
+        </div>
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div class="text-xs text-slate-500 dark:text-slate-400">พลังงานสะสมรวม 2 เดือน (Active Energy)</div>
+          <div class="text-2xl font-bold text-sky-600 dark:text-sky-400 mt-1" id="kpi-total-kwh">0.00 kWh</div>
+          <div class="text-[11px] text-slate-400 mt-1" id="kpi-total-kvarh">Reactive: 0.00 kVarh</div>
+        </div>
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div class="text-xs text-slate-500 dark:text-slate-400">กำลังไฟรีแอกทีฟรวม (Reactive)</div>
+          <div class="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-1" id="kpi-total-kvar">0.00 kVAr</div>
+          <div class="text-[11px] text-slate-400 mt-1" id="kpi-avg-pf">Avg PF: 0.00</div>
+        </div>
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div class="text-xs text-slate-500 dark:text-slate-400">จุดวัด PZEM-6L24 ที่เชื่อมต่อ</div>
+          <div class="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1" id="kpi-devices">0 จุด</div>
+          <div class="text-[11px] text-slate-400 mt-1" id="kpi-last-update">อัปเดตล่าสุด: -</div>
+        </div>
+      </div>
 
-        let systemConfig = {
-            vMax: 230,
-            vMin: 190,
-            iMax: 30,
-            freqMax: 52,
-            freqMin: 40,
-            onPeakInterval: 15,
-            offPeakInterval: 30,
-            gasUrl: DEFAULT_GAS_URL,
-            lineEnable: false,
-            lineToken: "",
-            telegramEnable: false,
-            telegramBotToken: "",
-            telegramChatId: "",
-            firstSendEnable: true,
-            firstSendMsg: "⚡ [System Boot] ระบบ Smart Energy Monitor (ESP32) เริ่มทำงานเรียบร้อยแล้ว สถานะบอร์ด: ONLINE",
-            morningReportMsg: "สถานะบอร์ด: ONLINE",
-            timerMorningReport: "07:00",
-            dailyReportMsg: "สรุปรายงานประจำวัน",
-            timerDailyReport: "18:00",
-            rateTier1: 3.2484,
-            rateTier2: 4.2218,
-            rateTier3: 4.4217,
-            ctNames: { ct1: "ปลั๊ก ชั้น 1", ct2: "ปลั๊ก ชั้น 2", ct3: "แสงสว่างรวม", ct4: "แอร์ 1", ct5: "แอร์ 2", ct6: "เครื่องทำน้ำอุ่น 1" },
-            ctWarns: { ct1: 15, ct2: 15, ct3: 10, ct4: 7, ct5: 7, ct6: 12 }
-        };
+      <!-- Multi-Device Cards -->
+      <div>
+        <h2 class="text-sm font-bold text-slate-600 dark:text-slate-300 mb-3 flex items-center gap-2">
+          <i class="fa-solid fa-server text-emerald-500"></i> สถานะจุดวัดทั้งหมด 4 จุดวัด (คลิกเพื่อดูข้อมูลละเอียด 3 เฟส)
+        </h2>
+        <div id="devices-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      </div>
 
-        let realData = {
-            voltage: 0, currentTotal: 0, powerTotal: 0, pf: 0, freq: 0, kwhTotal: 0, date: "", time: "",
-            cts: [
-                { id: 1, name: "ปลั๊ก ชั้น 1", gpio: 36, current: 0, power: 0 },
-                { id: 2, name: "ปลั๊ก ชั้น 2", gpio: 39, current: 0, power: 0 },
-                { id: 3, name: "แสงสว่างรวม", gpio: 34, current: 0, power: 0 },
-                { id: 4, name: "แอร์ 1", gpio: 35, current: 0, power: 0 },
-                { id: 5, name: "แอร์ 2", gpio: 32, current: 0, power: 0 },
-                { id: 6, name: "เครื่องทำน้ำอุ่น 1", gpio: 33, current: 0, power: 0 }
-            ]
-        };
+      <!-- Overview Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              <i class="fa-solid fa-chart-area mr-1"></i> กราฟกำลังไฟฟ้าย้อนหลัง (<span id="ov-dev-label">-</span>)
+            </h3>
+            <div class="flex gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg text-xs">
+              <button onclick="setRange(1)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="1">24 ชม.</button>
+              <button onclick="setRange(7)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="7">7 วัน</button>
+              <button onclick="setRange(30)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="30">30 วัน</button>
+              <button onclick="setRange(60)" class="range-btn px-2.5 py-1 rounded-md bg-emerald-600 text-white" data-days="60">60 วัน (2 เดือน)</button>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="overviewTrendChart"></canvas></div>
+        </div>
 
-        let historicalLogs = [];
-        let monthlyKwhSummary = {};
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <h3 class="text-sm font-bold text-sky-600 dark:text-sky-400 mb-3">
+            <i class="fa-solid fa-chart-pie mr-1"></i> สัดส่วนการใช้พลังงาน 4 จุดวัด (kWh)
+          </h3>
+          <div class="chart-box"><canvas id="shareChart"></canvas></div>
+        </div>
+      </div>
+    </section>
 
-        let realtimeChartInstance = null;
-        let subcircuitBarChartInstance = null;
-        let costPieChartInstance = null;
+    <!-- ================= TAB 2: DETAILED 3-PHASE & CHARTS ================= -->
+    <section id="tab-detail" class="tab-pane hidden space-y-5">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 class="text-base font-bold text-emerald-600 dark:text-emerald-400" id="det-title">จุดวัด: -</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400" id="det-meta">อัปเดตล่าสุด: -</p>
+        </div>
+        <div class="flex gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg text-xs">
+          <button onclick="setRange(1)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="1">24 ชม.</button>
+          <button onclick="setRange(7)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="7">7 วัน</button>
+          <button onclick="setRange(30)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="30">30 วัน</button>
+          <button onclick="setRange(60)" class="range-btn px-2.5 py-1 rounded-md bg-emerald-600 text-white" data-days="60">60 วัน (2 เดือน)</button>
+        </div>
+      </div>
 
-        const thaiMonths = {
-            "01": "มกราคม", "02": "กุมภาพันธ์", "03": "มีนาคม", "04": "เมษายน",
-            "05": "พฤษภาคม", "06": "มิถุนายน", "07": "กรกฎาคม", "08": "สิงหาคม",
-            "09": "กันยายน", "10": "ตุลาคม", "11": "พฤศจิกายน", "12": "ธันวาคม"
-        };
+      <!-- Full PZEM-6L24 Parameters Table -->
+      <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm overflow-x-auto">
+        <h3 class="text-sm font-bold mb-3 text-slate-700 dark:text-slate-200">
+          <i class="fa-solid fa-bolt text-amber-500 mr-1"></i> ค่าพารามิเตอร์ทั้งหมดจาก PZEM-6L24 &amp; PZEMPlus (ข้อมูลจำลอง)
+        </h3>
+        <table class="w-full text-xs sm:text-sm text-center border-collapse">
+          <thead>
+            <tr class="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300">
+              <th class="p-2.5 text-left rounded-tl-lg">พารามิเตอร์</th>
+              <th class="p-2.5">Phase A (L1)</th>
+              <th class="p-2.5">Phase B (L2)</th>
+              <th class="p-2.5">Phase C (L3)</th>
+              <th class="p-2.5 rounded-tr-lg">รวม / เฉลี่ย</th>
+            </tr>
+          </thead>
+          <tbody id="detail-table-body" class="divide-y divide-slate-200 dark:divide-slate-700"></tbody>
+        </table>
+      </div>
 
-        function getCurrentYearMonthKey() {
-            const now = new Date();
-            const y = now.getFullYear();
-            const m = String(now.getMonth() + 1).padStart(2, '0');
-            return `${y}-${m}`;
-        }
+      <!-- Historical 3-Phase Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <h3 class="text-sm font-bold text-emerald-600 dark:text-emerald-400 mb-3">กราฟกำลังไฟฟ้า 3 เฟสย้อนหลัง (W)</h3>
+          <div class="chart-box"><canvas id="phasePowerChart"></canvas></div>
+        </div>
+        <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <h3 class="text-sm font-bold text-sky-600 dark:text-sky-400 mb-3">กราฟแรงดัน (V) และกระแส (A) ย้อนหลัง</h3>
+          <div class="chart-box"><canvas id="phaseVIChart"></canvas></div>
+        </div>
+      </div>
+    </section>
 
-        function formatMonthYearTH(ymStr) {
-            if (!ymStr || !ymStr.includes('-')) return ymStr;
-            const parts = ymStr.split('-');
-            const yearBE = parseInt(parts[0], 10) + 543;
-            const monthName = thaiMonths[parts[1]] || parts[1];
-            return `${monthName} ${yearBE}`;
-        }
+    <!-- ================= TAB 3: HISTORY LOG TABLE ================= -->
+    <section id="tab-history" class="tab-pane hidden space-y-4">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 class="text-base font-bold text-emerald-600 dark:text-emerald-400">ประวัติการบันทึกข้อมูลย้อนหลัง (<span id="hist-dev-label">-</span>)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400" id="hist-subtitle">แสดงข้อมูลย้อนหลังของจุดวัดและช่วงเวลาที่เลือก</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg text-xs">
+            <button onclick="setRange(1)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="1">24 ชม.</button>
+            <button onclick="setRange(7)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="7">7 วัน</button>
+            <button onclick="setRange(30)" class="range-btn px-2.5 py-1 rounded-md text-slate-500" data-days="30">30 วัน</button>
+            <button onclick="setRange(60)" class="range-btn px-2.5 py-1 rounded-md bg-emerald-600 text-white" data-days="60">60 วัน (2 เดือน)</button>
+          </div>
+          <button onclick="exportCSV()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-file-csv"></i> ดาวน์โหลด CSV
+          </button>
+        </div>
+      </div>
 
-        function cleanDateStr(dStr) {
-            if (!dStr) return "";
-            let s = String(dStr).trim();
-            let match = s.match(/\b(2\d{3}-\d{2}-\d{2})\b/);
-            if (match) return match[1];
-            return s.substring(0, 10);
-        }
+      <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-x-auto max-h-[520px]">
+        <table class="w-full text-xs text-left whitespace-nowrap">
+          <thead class="bg-slate-100 dark:bg-slate-900 sticky top-0 text-slate-600 dark:text-slate-300">
+            <tr>
+              <th class="p-3">วัน-เวลา</th>
+              <th class="p-3">จุดวัด</th>
+              <th class="p-3">Va / Vb / Vc (V)</th>
+              <th class="p-3">Ia / Ib / Ic (A)</th>
+              <th class="p-3">Total (W)</th>
+              <th class="p-3">kVA / kVAr</th>
+              <th class="p-3">Avg PF</th>
+              <th class="p-3">Freq (Hz)</th>
+              <th class="p-3">Energy (kWh)</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody" class="divide-y divide-slate-200 dark:divide-slate-700"></tbody>
+        </table>
+      </div>
+    </section>
 
-        function cleanTimeStr(tStr) {
-            if (!tStr) return "00:00";
-            let s = String(tStr).trim();
-            let match = s.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-            if (match) {
-                return `${match[1].padStart(2, '0')}:${match[2]}`;
-            }
-            return "00:00";
-        }
+  </main>
 
-        function formatCleanTime(timeStr, dateStr, range = '24h') {
-            let d = cleanDateStr(dateStr);
-            let t = cleanTimeStr(timeStr);
-            
-            if (d && d.includes("-")) {
-                let parts = d.split("-");
-                if (parts.length === 3) {
-                    if (range === '24h') {
-                        return t;
-                    } else {
-                        return `${parts[1]}-${parts[2]} ${t}`;
-                    }
-                }
-            }
-            return t || "-";
-        }
+  <script>
+    // ============================================================================
+    // ระบบจำลองฐานข้อมูล Google Sheets 2 เดือน (60 วัน) สำหรับ 4 จุดวัด (PZEM-6L24)
+    // ============================================================================
+    const SIMULATED_DEVICES_CONFIG = [
+      {
+        deviceId: 'PZEM-01',
+        deviceName: 'ตู้เมนหลัก MDB (Main Distribution Board)',
+        online: true,
+        rssi: -54,
+        baseV: [231.2, 229.8, 230.5],
+        baseI: [48.5, 45.2, 46.8],
+        basePf: [0.92, 0.91, 0.93],
+        vang: [0.0, 120.2, 239.8],
+        baseKwh2Months: 42850.4
+      },
+      {
+        deviceId: 'PZEM-02',
+        deviceName: 'ระบบปรับอากาศ Chiller & HVAC ชั้น 1-3',
+        online: true,
+        rssi: -62,
+        baseV: [229.5, 228.9, 230.1],
+        baseI: [29.4, 28.1, 30.2],
+        basePf: [0.88, 0.87, 0.89],
+        vang: [0.0, 119.8, 240.3],
+        baseKwh2Months: 25640.8
+      },
+      {
+        deviceId: 'PZEM-03',
+        deviceName: 'สายการผลิตเครื่องจักร (Production Line A)',
+        online: true,
+        rssi: -68,
+        baseV: [228.4, 227.6, 229.0],
+        baseI: [22.8, 24.5, 21.2],
+        basePf: [0.85, 0.84, 0.86],
+        vang: [0.0, 120.5, 239.5],
+        baseKwh2Months: 18920.5
+      },
+      {
+        deviceId: 'PZEM-04',
+        deviceName: 'ระบบแสงสว่างและสำนักงาน (Lighting & Office)',
+        online: true,
+        rssi: -59,
+        baseV: [232.0, 231.4, 231.8],
+        baseI: [11.2, 10.5, 12.1],
+        basePf: [0.95, 0.94, 0.96],
+        vang: [0.0, 120.0, 240.1],
+        baseKwh2Months: 8430.2
+      }
+    ];
 
-        function parseLogTimestamp(dateStr, timeStr) {
-            const d = cleanDateStr(dateStr);
-            const t = cleanTimeStr(timeStr);
-            if (!d) return NaN;
-            const dt = new Date(`${d}T${t}:00+07:00`);
-            return dt.getTime();
-        }
+    // ฟังก์ชันสุ่มแบบคงที่ตาม Seed เพื่อให้กราฟ 2 เดือนมีความสมจริงและต่อเนื่อง
+    function seededNoise(seed) {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    }
 
-        document.addEventListener('DOMContentLoaded', () => {
-            initCharts();
-            loadSettingsFromGAS();
-            fetchRealDataFromGAS();
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
 
-            setInterval(fetchRealDataFromGAS, 10000);
+    function formatDateTime(dt) {
+      const y = dt.getFullYear();
+      const m = pad2(dt.getMonth() + 1);
+      const d = pad2(dt.getDate());
+      const hh = pad2(dt.getHours());
+      const mm = pad2(dt.getMinutes());
+      return {
+        date: `${y}-${m}-${d}`,
+        time: `${hh}:${mm}`,
+        timestamp: `${y}-${m}-${d} ${hh}:${mm}`
+      };
+    }
 
-            document.getElementById('login-password-input')?.addEventListener('keyup', (e) => {
-                if (e.key === 'Enter') submitAdminLogin();
-            });
+    // สร้างข้อมูลจำลองเสมือนดึงจาก Google Apps Script `getDashboardData(deviceId, days)`
+    let liveJitterTick = 0;
 
-            window.addEventListener('resize', () => {
-                if (realtimeChartInstance) realtimeChartInstance.resize();
-                if (subcircuitBarChartInstance) subcircuitBarChartInstance.resize();
-                if (costPieChartInstance) costPieChartInstance.resize();
-            });
+    function buildSimulatedDashboardData(selectedDeviceId, days) {
+      liveJitterTick++;
+      const now = new Date();
+      const nowFmt = formatDateTime(now);
+      const targetDevId = selectedDeviceId || SIMULATED_DEVICES_CONFIG[0].deviceId;
+
+      // 1. สร้างสถานะปัจจุบันของทั้ง 4 จุดวัด
+      const devices = SIMULATED_DEVICES_CONFIG.map((cfg, idx) => {
+        const j = (seededNoise(liveJitterTick * 17 + idx * 31) - 0.5) * 1.4;
+        const loadJitter = 1 + (seededNoise(liveJitterTick * 23 + idx * 13) - 0.5) * 0.04;
+
+        const v = cfg.baseV.map((val, p) => Number((val + j * (p === 1 ? -0.6 : 0.7)).toFixed(1)));
+        const i = cfg.baseI.map((val, p) => Number((val * loadJitter + (p - 1) * 0.15).toFixed(2)));
+        const pf = cfg.basePf.map(val => Number(Math.min(0.99, Math.max(0.75, val + j * 0.005)).toFixed(2)));
+
+        // คำนวณ P (W), S (kVA), Q (kVAr) แยก 3 เฟส
+        const p = [0, 1, 2].map(ph => Number((v[ph] * i[ph] * pf[ph]).toFixed(1)));
+        const kva = [0, 1, 2].map(ph => Number(((v[ph] * i[ph]) / 1000).toFixed(3)));
+        const kvar = [0, 1, 2].map(ph => {
+          const s = kva[ph];
+          const kw = p[ph] / 1000;
+          return Number(Math.sqrt(Math.max(0, s * s - kw * kw)).toFixed(3));
         });
 
-        async function loadSettingsFromGAS() {
-            const url = systemConfig.gasUrl;
-            if (!url) return;
+        const totalW = Number((p[0] + p[1] + p[2]).toFixed(1));
+        const totalKva = Number((kva[0] + kva[1] + kva[2]).toFixed(3));
+        const totalKvar = Number((kvar[0] + kvar[1] + kvar[2]).toFixed(3));
+        const avgPf = Number(((pf[0] + pf[1] + pf[2]) / 3).toFixed(2));
 
-            try {
-                const response = await fetch(`${url}?action=getSettings&_t=${Date.now()}`);
-                const result = await response.json();
+        // มุมเฟสของกระแส (I-Angle) คำนวณจาก arccos(PF) บวกเข้ากับ V-Angle
+        const iang = [0, 1, 2].map(ph => {
+          const phiDeg = (Math.acos(pf[ph]) * 180) / Math.PI;
+          return Number(((cfg.vang[ph] + phiDeg) % 360).toFixed(1));
+        });
 
-                if (result.status === "success" && result.data) {
-                    const cfg = result.data;
-                    if (cfg["Voltage(rms)MAX_Warn"] !== undefined) systemConfig.vMax = parseFloat(cfg["Voltage(rms)MAX_Warn"]);
-                    if (cfg["Voltage(rms)min_Warn"] !== undefined) systemConfig.vMin = parseFloat(cfg["Voltage(rms)min_Warn"]);
-                    if (cfg["Current(PZEM) Max_Warn"] !== undefined) systemConfig.iMax = parseFloat(cfg["Current(PZEM) Max_Warn"]);
-                    if (cfg["Frequency (Hz)MAX_Warn"] !== undefined) systemConfig.freqMax = parseFloat(cfg["Frequency (Hz)MAX_Warn"]);
-                    if (cfg["Frequency (Hz)min_Warn"] !== undefined) systemConfig.freqMin = parseFloat(cfg["Frequency (Hz)min_Warn"]);
+        const energy = Number((cfg.baseKwh2Months + liveJitterTick * 0.12).toFixed(2));
+        const tanPhi = Math.tan(Math.acos(avgPf));
+        const renergy = Number((energy * tanPhi * 0.82).toFixed(2));
+        const aenergy = Number(Math.sqrt(energy * energy + renergy * renergy).toFixed(2));
+        const freq = Number((50.0 + (seededNoise(liveJitterTick + idx) - 0.5) * 0.08).toFixed(2));
 
-                    if (cfg["Log_Interval_OnPeak"] !== undefined) systemConfig.onPeakInterval = parseInt(cfg["Log_Interval_OnPeak"], 10);
-                    if (cfg["Log_Interval_OffPeak"] !== undefined) systemConfig.offPeakInterval = parseInt(cfg["Log_Interval_OffPeak"], 10);
+        return {
+          deviceId: cfg.deviceId,
+          deviceName: cfg.deviceName,
+          online: cfg.online,
+          rssi: cfg.rssi,
+          timestamp: nowFmt.timestamp,
+          v,
+          i,
+          p,
+          kva,
+          kvar,
+          pf,
+          vang: cfg.vang,
+          iang,
+          totalW,
+          totalKva,
+          totalKvar,
+          avgPf,
+          freq,
+          energy,
+          renergy,
+          aenergy
+        };
+      });
 
-                    if (cfg["LINE_Messaging_API_Enable"] !== undefined) systemConfig.lineEnable = Boolean(cfg["LINE_Messaging_API_Enable"]);
-                    if (cfg["LINE_Messaging_API_Token"]) systemConfig.lineToken = cfg["LINE_Messaging_API_Token"];
+      // 2. สร้างข้อมูลย้อนหลัง (Logs) สำหรับจุดวัดที่เลือก ตามจำนวนวันที่เลือก (1, 7, 30, 60 วัน)
+      const activeCfg = SIMULATED_DEVICES_CONFIG.find(c => c.deviceId === targetDevId) || SIMULATED_DEVICES_CONFIG[0];
+      const devIdx = SIMULATED_DEVICES_CONFIG.indexOf(activeCfg);
 
-                    if (cfg["Telegram_Bot_Enable"] !== undefined) systemConfig.telegramEnable = Boolean(cfg["Telegram_Bot_Enable"]);
-                    if (cfg["Telegram_Bot_Token"]) systemConfig.telegramBotToken = cfg["Telegram_Bot_Token"];
-                    if (cfg["Telegram_Chat_ID"]) systemConfig.telegramChatId = cfg["Telegram_Chat_ID"];
+      // กำหนดความละเอียดของข้อมูลตามช่วงเวลาเพื่อให้กราฟและตารางแสดงผลชัดเจนและรวดเร็ว
+      // 1 วัน = ทุก 30 นาที (48 จุด), 7 วัน = ทุก 2 ชม. (84 จุด), 30 วัน = ทุก 6 ชม. (120 จุด), 60 วัน (2 เดือน) = ทุก 8 ชม. (180 จุด)
+      let stepHours = 0.5;
+      if (days === 7) stepHours = 2;
+      else if (days === 30) stepHours = 6;
+      else if (days >= 60) stepHours = 8;
 
-                    if (cfg["First_Boot_Alert_Enable"] !== undefined) systemConfig.firstSendEnable = Boolean(cfg["First_Boot_Alert_Enable"]);
-                    if (cfg["First_Boot_Message"]) systemConfig.firstSendMsg = cfg["First_Boot_Message"];
+      const totalSteps = Math.round((days * 24) / stepHours);
+      const logs = [];
+      const totalHours2Months = 60 * 24;
+      const avgHourlyKwh = activeCfg.baseKwh2Months / totalHours2Months;
 
-                    if (cfg["Morning_Report"]) systemConfig.morningReportMsg = cfg["Morning_Report"];
-                    if (cfg["Timer_Morning_Report"]) systemConfig.timerMorningReport = cleanTimeStr(cfg["Timer_Morning_Report"]);
+      for (let s = totalSteps; s >= 0; s--) {
+        const pointTime = new Date(now.getTime() - s * stepHours * 3600 * 1000);
+        const fmt = formatDateTime(pointTime);
+        const hour = pointTime.getHours();
+        const dayOfWeek = pointTime.getDay(); // 0 = อาทิตย์, 6 = เสาร์
 
-                    if (cfg["Daily_Report"]) systemConfig.dailyReportMsg = cfg["Daily_Report"];
-                    if (cfg["Timer_Daily_Report"]) systemConfig.timerDailyReport = cleanTimeStr(cfg["Timer_Daily_Report"]);
-
-                    if (cfg["Tariff_Tier1_Rate"] !== undefined) systemConfig.rateTier1 = parseFloat(cfg["Tariff_Tier1_Rate"]);
-                    if (cfg["Tariff_Tier2_Rate"] !== undefined) systemConfig.rateTier2 = parseFloat(cfg["Tariff_Tier2_Rate"]);
-                    if (cfg["Tariff_Tier3_Rate"] !== undefined) systemConfig.rateTier3 = parseFloat(cfg["Tariff_Tier3_Rate"]);
-
-                    for (let i = 1; i <= 6; i++) {
-                        if (cfg[`CT${i}_Name`]) systemConfig.ctNames[`ct${i}`] = cfg[`CT${i}_Name`];
-                        if (cfg[`CT${i}_Warn`] !== undefined) systemConfig.ctWarns[`ct${i}`] = parseFloat(cfg[`CT${i}_Warn`]);
-                    }
-
-                    syncSettingsToUI();
-                    updateDashboardUI();
-                    calculateTariffForMonth(document.getElementById('tariff-month-select')?.value || 'current');
-                }
-            } catch (err) {
-                console.warn("ไม่สามารถดึงการตั้งค่าจาก GAS ได้:", err);
-            }
+        // จำลองพฤติกรรมการใช้ไฟฟ้าตามช่วงเวลาทำงาน (Peak กลางวัน / Off-peak กลางคืน & วันหยุด)
+        let loadFactor = 0.55;
+        if (hour >= 8 && hour <= 17) {
+          loadFactor = 1.05 + Math.sin(((hour - 8) / 9) * Math.PI) * 0.22;
+        } else if (hour >= 18 && hour <= 21) {
+          loadFactor = 0.78;
+        } else {
+          loadFactor = 0.42;
+        }
+        // วันเสาร์-อาทิตย์ โหลดลดลง
+        if (dayOfWeek === 0 || dayOfWeek === 6) {
+          loadFactor *= 0.68;
         }
 
-        async function fetchRealDataFromGAS() {
-            const url = systemConfig.gasUrl;
-            if (!url) return;
+        const seed = (devIdx + 1) * 10000 + s * 37 + days;
+        const n1 = seededNoise(seed) - 0.5;
+        const n2 = seededNoise(seed + 19) - 0.5;
+        const n3 = seededNoise(seed + 43) - 0.5;
 
-            const pingEl = document.getElementById('sync-ping');
-            const dotEl = document.getElementById('sync-dot');
+        // แรงดันไฟฟ้าแปรผันตามโหลด (โหลดสูงแรงดันตกลงเล็กน้อย)
+        const vDrop = (loadFactor - 0.7) * 2.2;
+        const v = [
+          Number((activeCfg.baseV[0] - vDrop + n1 * 1.6).toFixed(1)),
+          Number((activeCfg.baseV[1] - vDrop + n2 * 1.6).toFixed(1)),
+          Number((activeCfg.baseV[2] - vDrop + n3 * 1.6).toFixed(1))
+        ];
 
-            try {
-                const cacheBustUrl = `${url}?action=getLatestData&_t=${Date.now()}`;
-                const response = await fetch(cacheBustUrl);
-                const result = await response.json();
+        const i = [
+          Number(Math.max(1.2, activeCfg.baseI[0] * loadFactor * (1 + n1 * 0.08)).toFixed(2)),
+          Number(Math.max(1.2, activeCfg.baseI[1] * loadFactor * (1 + n2 * 0.08)).toFixed(2)),
+          Number(Math.max(1.2, activeCfg.baseI[2] * loadFactor * (1 + n3 * 0.08)).toFixed(2))
+        ];
 
-                if (result.status === "success" && result.data) {
-                    const data = result.data;
-                    
-                    realData.voltage = parseFloat(data.voltage) || 0;
-                    realData.currentTotal = parseFloat(data.current_main) || 0;
-                    realData.powerTotal = parseFloat(data.power_main) || 0;
-                    realData.kwhTotal = parseFloat(data.kwh_total) || 0;
-                    realData.pf = parseFloat(data.pf) || 0;
-                    realData.freq = parseFloat(data.frequency) || 0;
-                    realData.date = cleanDateStr(data.date);
-                    realData.time = cleanTimeStr(data.time);
+        const pf = [
+          Number(Math.min(0.99, Math.max(0.78, activeCfg.basePf[0] + n1 * 0.02)).toFixed(2)),
+          Number(Math.min(0.99, Math.max(0.78, activeCfg.basePf[1] + n2 * 0.02)).toFixed(2)),
+          Number(Math.min(0.99, Math.max(0.78, activeCfg.basePf[2] + n3 * 0.02)).toFixed(2))
+        ];
 
-                    if (data.sub_circuits) {
-                        for (let i = 1; i <= 6; i++) {
-                            const ctCurr = parseFloat(data.sub_circuits[`ct${i}_a`]) || 0;
-                            const ctPow = parseFloat(data.sub_circuits[`ct${i}_w`]) || Math.round(realData.voltage * ctCurr * (realData.pf || 1));
-                            realData.cts[i - 1].current = ctCurr;
-                            realData.cts[i - 1].power = ctPow;
-                        }
-                    }
+        const p = [0, 1, 2].map(ph => Number((v[ph] * i[ph] * pf[ph]).toFixed(1)));
+        const kva = [0, 1, 2].map(ph => Number(((v[ph] * i[ph]) / 1000).toFixed(3)));
+        const kvar = [0, 1, 2].map(ph => {
+          const sVal = kva[ph];
+          const kwVal = p[ph] / 1000;
+          return Number(Math.sqrt(Math.max(0, sVal * sVal - kwVal * kwVal)).toFixed(3));
+        });
 
-                    if (result.logs && Array.isArray(result.logs)) {
-                        historicalLogs = result.logs;
-                    }
+        const totalW = Number((p[0] + p[1] + p[2]).toFixed(1));
+        const totalKva = Number((kva[0] + kva[1] + kva[2]).toFixed(2));
+        const totalKvar = Number((kvar[0] + kvar[1] + kvar[2]).toFixed(2));
+        const avgPf = Number(((pf[0] + pf[1] + pf[2]) / 3).toFixed(2));
+        const freq = Number((50.0 + n1 * 0.08).toFixed(2));
 
-                    if (result.monthlyKwh && typeof result.monthlyKwh === 'object') {
-                        monthlyKwhSummary = result.monthlyKwh;
-                    }
+        // พลังงานสะสมเพิ่มขึ้นตามเวลาตลอด 2 เดือน
+        const hoursFromEnd = s * stepHours;
+        const energy = Number(Math.max(100, activeCfg.baseKwh2Months - hoursFromEnd * avgHourlyKwh).toFixed(2));
+        const renergy = Number((energy * 0.42).toFixed(2));
+        const aenergy = Number(Math.sqrt(energy * energy + renergy * renergy).toFixed(2));
 
-                    const updateTimeEl = document.getElementById('data-updated-time');
-                    if (updateTimeEl) {
-                        updateTimeEl.innerText = `อัปเดตล่าสุด: ${realData.date} ${realData.time}`;
-                    }
+        logs.push({
+          date: fmt.date,
+          time: fmt.time,
+          timestamp: fmt.timestamp,
+          deviceId: activeCfg.deviceId,
+          v,
+          i,
+          p,
+          totalW,
+          totalKva,
+          totalKvar,
+          avgPf,
+          freq,
+          energy,
+          renergy,
+          aenergy
+        });
+      }
 
-                    if (pingEl) pingEl.className = "animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75";
-                    if (dotEl) dotEl.className = "relative inline-flex rounded-full h-2 w-2 bg-emerald-500";
+      return {
+        status: 'success',
+        selectedDeviceId: targetDevId,
+        devices,
+        logs
+      };
+    }
 
-                    updateDashboardUI();
-                    updateMainChart();
-                    updateSubChart();
-                    updateTariffMonthSelect();
-                }
-            } catch (err) {
-                console.warn("เกิดข้อผิดพลาดในการดึงข้อมูลจาก GAS:", err);
-                if (pingEl) pingEl.className = "hidden";
-                if (dotEl) dotEl.className = "relative inline-flex rounded-full h-2 w-2 bg-rose-500";
-            }
+    // ============================================================================
+    // โค้ดควบคุมการทำงานของหน้า Dashboard (เหมือนไฟล์ต้นฉบับทุกประการ + รองรับโหมดจำลอง)
+    // ============================================================================
+    let currentDeviceId = 'PZEM-01';
+    let currentDays = 60; // ค่าเริ่มต้นแสดง 60 วัน (2 เดือน) ตามที่ผู้ใช้ต้องการ
+    let cachedData = { devices: [], logs: [] };
+    let charts = {};
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      try {
+        localStorage.setItem('pzemTheme', isDark ? 'dark' : 'light');
+      } catch (e) {}
+      renderCharts();
+    }
+    try {
+      if (localStorage.getItem('pzemTheme') === 'dark') document.documentElement.classList.add('dark');
+    } catch (e) {}
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-pane').forEach(el => el.classList.add('hidden'));
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-4 py-1.5 rounded-lg font-medium text-emerald-100 hover:bg-white/10';
+      });
+      document.getElementById('tab-btn-' + name).className = 'tab-btn px-4 py-1.5 rounded-lg font-semibold bg-white text-emerald-700 shadow';
+      setTimeout(() => Object.values(charts).forEach(c => c && c.resize()), 80);
+    }
+
+    function setRange(days) {
+      currentDays = days;
+      document.querySelectorAll('.range-btn').forEach(b => {
+        if (Number(b.dataset.days) === days) {
+          b.className = 'range-btn px-2.5 py-1 rounded-md bg-emerald-600 text-white font-semibold';
+        } else {
+          b.className = 'range-btn px-2.5 py-1 rounded-md text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800';
         }
+      });
+      loadData();
+    }
 
-        function getCurrentMonthSumKwh() {
-            const ymKey = getCurrentMonthSumKeySafe();
-            if (monthlyKwhSummary[ymKey] !== undefined) {
-                return parseFloat(monthlyKwhSummary[ymKey]) || 0;
-            }
-            const sortedMonths = Object.keys(monthlyKwhSummary).sort().reverse();
-            if (sortedMonths.length > 0) {
-                return parseFloat(monthlyKwhSummary[sortedMonths[0]]) || 0;
-            }
-            return 0;
+    function onDeviceChange() {
+      currentDeviceId = document.getElementById('deviceSelect').value;
+      loadData();
+    }
+
+    function selectDeviceCard(devId) {
+      currentDeviceId = devId;
+      document.getElementById('deviceSelect').value = devId;
+      switchTab('detail');
+      loadData();
+    }
+
+    function applyDashboardResponse(res) {
+      const icon = document.getElementById('spinIcon');
+      icon.classList.remove('fa-spin');
+      if (!res || res.status !== 'success') return;
+      cachedData = res;
+      currentDeviceId = res.selectedDeviceId;
+      populateDeviceSelect();
+      renderOverview();
+      renderDetail();
+      renderHistory();
+      renderCharts();
+    }
+
+    function loadData(showDelay = false) {
+      const icon = document.getElementById('spinIcon');
+      icon.classList.add('fa-spin');
+
+      // หากเปิดบน Google Apps Script จริง ให้ดึงผ่าน google.script.run; หากเปิดทดสอบทั่วไป ใช้ข้อมูลจำลอง 2 เดือน 4 จุดวัดทันที
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(res => applyDashboardResponse(res))
+          .withFailureHandler(() => icon.classList.remove('fa-spin'))
+          .getDashboardData(currentDeviceId, currentDays);
+      } else {
+        setTimeout(() => {
+          const simRes = buildSimulatedDashboardData(currentDeviceId, currentDays);
+          applyDashboardResponse(simRes);
+        }, showDelay ? 250 : 30);
+      }
+    }
+
+    function populateDeviceSelect() {
+      const sel = document.getElementById('deviceSelect');
+      sel.innerHTML = '';
+      cachedData.devices.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = `${d.deviceId} - ${d.deviceName}`;
+        opt.className = 'text-slate-800';
+        sel.appendChild(opt);
+      });
+      sel.value = currentDeviceId;
+    }
+
+    function calcLineToLine(v1, v2, a1, a2) {
+      const rad = (a2 - a1) * Math.PI / 180;
+      const val = (v1 * v1) + (v2 * v2) - 2 * v1 * v2 * Math.cos(rad);
+      return val > 0 ? Math.sqrt(val) : 0;
+    }
+
+    function renderOverview() {
+      const devs = cachedData.devices;
+      let sumW = 0, sumKva = 0, sumKvar = 0, sumKwh = 0, sumKvarh = 0, sumPf = 0, onlineCnt = 0;
+
+      const grid = document.getElementById('devices-grid');
+      grid.innerHTML = '';
+
+      devs.forEach(d => {
+        sumW += d.totalW;
+        sumKva += d.totalKva;
+        sumKvar += d.totalKvar;
+        sumKwh += d.energy;
+        sumKvarh += d.renergy;
+        sumPf += d.avgPf;
+        if (d.online) onlineCnt++;
+
+        const isSelected = d.deviceId === currentDeviceId;
+        const borderClass = isSelected
+          ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+          : 'border-slate-200 dark:border-slate-700 hover:border-emerald-500';
+
+        const badge = d.online
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">ONLINE</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">OFFLINE</span>';
+
+        grid.innerHTML += `
+          <div onclick="selectDeviceCard('${d.deviceId}')" class="cursor-pointer bg-white dark:bg-slate-800 rounded-2xl p-4 border ${borderClass} transition shadow-sm">
+            <div class="flex justify-between items-center mb-2">
+              <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">${d.deviceId}</span>
+              ${badge}
+            </div>
+            <div class="font-bold text-sm truncate" title="${d.deviceName}">${d.deviceName}</div>
+            <div class="text-[11px] text-slate-400 mb-3">อัปเดต: ${d.timestamp} | PF: ${d.avgPf.toFixed(2)}</div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 dark:bg-slate-900 rounded-xl p-2 text-xs">
+              <div><div class="text-[10px] text-slate-400">Active</div><div class="font-bold text-emerald-600">${(d.totalW/1000).toFixed(2)} kW</div></div>
+              <div><div class="text-[10px] text-slate-400">Apparent</div><div class="font-bold text-sky-600">${d.totalKva.toFixed(2)} kVA</div></div>
+              <div><div class="text-[10px] text-slate-400">Energy</div><div class="font-bold text-amber-600">${d.energy.toLocaleString('en-US', {maximumFractionDigits: 0})} kWh</div></div>
+            </div>
+          </div>`;
+      });
+
+      document.getElementById('kpi-total-kw').textContent = (sumW / 1000).toFixed(2) + ' kW';
+      document.getElementById('kpi-total-kva').textContent = 'Apparent: ' + sumKva.toFixed(2) + ' kVA';
+      document.getElementById('kpi-total-kwh').textContent = sumKwh.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kWh';
+      document.getElementById('kpi-total-kvarh').textContent = 'Reactive: ' + sumKvarh.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kVarh';
+      document.getElementById('kpi-total-kvar').textContent = sumKvar.toFixed(2) + ' kVAr';
+      document.getElementById('kpi-avg-pf').textContent = 'Avg PF: ' + (devs.length ? (sumPf / devs.length).toFixed(2) : '0.00');
+      document.getElementById('kpi-devices').textContent = `${onlineCnt} / ${devs.length} จุด`;
+      if (devs.length) {
+        document.getElementById('kpi-last-update').textContent = 'ล่าสุด: ' + devs[0].timestamp;
+      }
+    }
+
+    function renderDetail() {
+      const d = cachedData.devices.find(x => x.deviceId === currentDeviceId);
+      if (!d) return;
+
+      const rangeText = currentDays === 1 ? '24 ชั่วโมงล่าสุด' : `${currentDays} วันย้อนหลัง`;
+      document.getElementById('ov-dev-label').textContent = `${d.deviceId} (${d.deviceName}) - ${rangeText}`;
+      document.getElementById('det-title').textContent = `${d.deviceId} : ${d.deviceName}`;
+      document.getElementById('det-meta').textContent = `อัปเดตล่าสุด: ${d.timestamp} | WiFi RSSI: ${d.rssi} dBm | ช่วงเวลากราฟ: ${rangeText}`;
+
+      const vAB = calcLineToLine(d.v[0], d.v[1], d.vang[0], d.vang[1]);
+      const vBC = calcLineToLine(d.v[1], d.v[2], d.vang[1], d.vang[2]);
+      const vCA = calcLineToLine(d.v[2], d.v[0], d.vang[2], d.vang[0]);
+
+      const rows = [
+        ['แรงดัน L-N (Voltage)', `${d.v[0].toFixed(1)} V`, `${d.v[1].toFixed(1)} V`, `${d.v[2].toFixed(1)} V`, `เฉลี่ย ${((d.v[0]+d.v[1]+d.v[2])/3).toFixed(1)} V`],
+        ['แรงดัน L-L (คำนวณเวกเตอร์)', `${vAB.toFixed(1)} V (AB)`, `${vBC.toFixed(1)} V (BC)`, `${vCA.toFixed(1)} V (CA)`, `เฉลี่ย ${((vAB+vBC+vCA)/3).toFixed(1)} V`],
+        ['กระแสไฟฟ้า (Current)', `${d.i[0].toFixed(2)} A`, `${d.i[1].toFixed(2)} A`, `${d.i[2].toFixed(2)} A`, `รวม ${(d.i[0]+d.i[1]+d.i[2]).toFixed(2)} A`],
+        ['กำลังไฟฟ้าจริง (Active Power)', `${d.p[0].toFixed(1)} W`, `${d.p[1].toFixed(1)} W`, `${d.p[2].toFixed(1)} W`, `<span class="text-emerald-600 dark:text-emerald-400 font-bold">${d.totalW.toLocaleString('en-US', {minimumFractionDigits: 1})} W (${(d.totalW/1000).toFixed(2)} kW)</span>`],
+        ['กำลังไฟฟ้าปรากฏ (Apparent)', `${d.kva[0].toFixed(3)} kVA`, `${d.kva[1].toFixed(3)} kVA`, `${d.kva[2].toFixed(3)} kVA`, `<span class="text-sky-600 dark:text-sky-400 font-bold">${d.totalKva.toFixed(3)} kVA</span>`],
+        ['กำลังไฟฟ้ารีแอกทีฟ (Reactive)', `${d.kvar[0].toFixed(3)} kVAr`, `${d.kvar[1].toFixed(3)} kVAr`, `${d.kvar[2].toFixed(3)} kVAr`, `<span class="text-purple-600 dark:text-purple-400 font-bold">${d.totalKvar.toFixed(3)} kVAr</span>`],
+        ['Power Factor (PF)', d.pf[0].toFixed(2), d.pf[1].toFixed(2), d.pf[2].toFixed(2), `เฉลี่ย ${d.avgPf.toFixed(2)}`],
+        ['มุมเฟสแรงดัน (V-Angle)', `${d.vang[0].toFixed(1)}°`, `${d.vang[1].toFixed(1)}°`, `${d.vang[2].toFixed(1)}°`, '-'],
+        ['มุมเฟสกระแส (I-Angle)', `${d.iang[0].toFixed(1)}°`, `${d.iang[1].toFixed(1)}°`, `${d.iang[2].toFixed(1)}°`, '-'],
+        ['ความถี่ไฟฟ้า (Frequency)', '-', '-', '-', `<span class="font-bold">${d.freq.toFixed(2)} Hz</span>`],
+        ['พลังงานไฟฟ้าจริงสะสม (Active Energy)', '-', '-', '-', `<span class="text-amber-600 dark:text-amber-400 font-bold">${d.energy.toLocaleString('en-US', {minimumFractionDigits: 2})} kWh</span>`],
+        ['พลังงานรีแอกทีฟสะสม (Reactive Energy)', '-', '-', '-', `${d.renergy.toLocaleString('en-US', {minimumFractionDigits: 2})} kVarh`],
+        ['พลังงานปรากฏสะสม (Apparent Energy)', '-', '-', '-', `${d.aenergy.toLocaleString('en-US', {minimumFractionDigits: 2})} kVAh`]
+      ];
+
+      document.getElementById('detail-table-body').innerHTML = rows.map(r => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/50">
+          <td class="p-2.5 text-left font-medium">${r[0]}</td>
+          <td class="p-2.5 font-mono">${r[1]}</td>
+          <td class="p-2.5 font-mono">${r[2]}</td>
+          <td class="p-2.5 font-mono">${r[3]}</td>
+          <td class="p-2.5 font-mono font-semibold">${r[4]}</td>
+        </tr>`).join('');
+    }
+
+    function renderCharts() {
+      if (typeof Chart === 'undefined') return;
+      const logs = cachedData.logs || [];
+      const labels = logs.map(l => currentDays === 1 ? l.time : `${l.date.slice(5)} ${l.time}`);
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const textColor = isDark ? '#cbd5e1' : '#475569';
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.25)';
+
+      const destroyChart = key => { if (charts[key]) charts[key].destroy(); };
+
+      destroyChart('overview');
+      charts.overview = new Chart(document.getElementById('overviewTrendChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Total Active Power (W)',
+            data: logs.map(l => l.totalW),
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.14)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: currentDays >= 30 ? 0.8 : 1.8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 10 }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor }, grid: { color: gridColor } }
+          }
         }
+      });
 
-        function getCurrentMonthSumKeySafe() {
-            if (realData.date && /^\d{4}-\d{2}/.test(realData.date)) {
-                return realData.date.substring(0, 7);
-            }
-            return getCurrentYearMonthKey();
+      destroyChart('share');
+      charts.share = new Chart(document.getElementById('shareChart'), {
+        type: 'doughnut',
+        data: {
+          labels: cachedData.devices.map(d => `${d.deviceId} (${d.energy.toFixed(0)} kWh)`),
+          datasets: [{
+            data: cachedData.devices.map(d => d.energy),
+            backgroundColor: ['#10b981', '#0ea5e9', '#f59e0b', '#8b5cf6']
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } }
+          }
         }
+      });
 
-        function updateTariffMonthSelect() {
-            const selectEl = document.getElementById('tariff-month-select');
-            if (!selectEl) return;
-
-            const currentVal = selectEl.value;
-            const currentMonthKey = getCurrentMonthSumKeySafe();
-            const currentMonthSum = getCurrentMonthSumKwh();
-
-            let optionsHtml = `<option value="current">เดือนปัจจุบัน (${formatMonthYearTH(currentMonthKey)} ใช้ไป: ${currentMonthSum.toLocaleString('th-TH', {minimumFractionDigits: 2})} kWh)</option>`;
-
-            const sortedMonths = Object.keys(monthlyKwhSummary).sort().reverse();
-            sortedMonths.forEach(monthKey => {
-                let sumKwh = parseFloat(monthlyKwhSummary[monthKey]) || 0;
-                let labelTH = formatMonthYearTH(monthKey);
-                optionsHtml += `<option value="${monthKey}">เดือน ${labelTH} (คอลัมน์ H: ${sumKwh.toLocaleString('th-TH', {minimumFractionDigits: 2})} kWh)</option>`;
-            });
-
-            selectEl.innerHTML = optionsHtml;
-            if (currentVal && selectEl.querySelector(`option[value="${currentVal}"]`)) {
-                selectEl.value = currentVal;
-            }
-
-            calculateTariffForMonth(selectEl.value || 'current');
+      destroyChart('phaseP');
+      charts.phaseP = new Chart(document.getElementById('phasePowerChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Phase A (W)', data: logs.map(l => l.p[0]), borderColor: '#ef4444', tension: 0.3, pointRadius: 1 },
+            { label: 'Phase B (W)', data: logs.map(l => l.p[1]), borderColor: '#f59e0b', tension: 0.3, pointRadius: 1 },
+            { label: 'Phase C (W)', data: logs.map(l => l.p[2]), borderColor: '#3b82f6', tension: 0.3, pointRadius: 1 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 8 }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor }, grid: { color: gridColor } }
+          }
         }
+      });
 
-        function calculateTariffForMonth(selectedVal) {
-            let totalKwh = getCurrentMonthSumKwh();
-            const currentMonthKey = getCurrentMonthSumKeySafe();
-            let monthLabel = `เดือนปัจจุบัน (${formatMonthYearTH(currentMonthKey)})`;
-
-            if (selectedVal !== 'current' && monthlyKwhSummary[selectedVal] !== undefined) {
-                totalKwh = parseFloat(monthlyKwhSummary[selectedVal]) || 0;
-                monthLabel = `เดือน ${formatMonthYearTH(selectedVal)}`;
-            }
-
-            const labelEl = document.getElementById('selected-month-label');
-            if (labelEl) labelEl.innerText = monthLabel;
-
-            if (document.getElementById('tier1-rate-display')) document.getElementById('tier1-rate-display').innerText = systemConfig.rateTier1.toFixed(4);
-            if (document.getElementById('tier2-rate-display')) document.getElementById('tier2-rate-display').innerText = systemConfig.rateTier2.toFixed(4);
-            if (document.getElementById('tier3-rate-display')) document.getElementById('tier3-rate-display').innerText = systemConfig.rateTier3.toFixed(4);
-
-            const t1Used = Math.min(totalKwh, 200);
-            const t2Used = Math.max(0, Math.min(totalKwh - 200, 200));
-            const t3Used = Math.max(0, totalKwh - 400);
-
-            const t1Cost = t1Used * systemConfig.rateTier1;
-            const t2Cost = t2Used * systemConfig.rateTier2;
-            const t3Cost = t3Used * systemConfig.rateTier3;
-
-            const baseEnergyCost = t1Cost + t2Cost + t3Cost;
-            const serviceCharge = 38.22;
-            const ftCost = totalKwh * 0.3972;
-            const subtotalBill = baseEnergyCost + serviceCharge + ftCost;
-            const vatCost = subtotalBill * 0.07;
-            const grandTotalBill = subtotalBill + vatCost;
-
-            if (document.getElementById('calc-total-kwh')) document.getElementById('calc-total-kwh').innerText = totalKwh.toLocaleString('th-TH', {minimumFractionDigits: 2});
-            if (document.getElementById('tier1-used')) document.getElementById('tier1-used').innerText = t1Used.toFixed(2);
-            if (document.getElementById('tier1-cost')) document.getElementById('tier1-cost').innerText = `${t1Cost.toLocaleString('th-TH', {minimumFractionDigits: 2})} บาท`;
-            if (document.getElementById('tier2-used')) document.getElementById('tier2-used').innerText = t2Used.toFixed(2);
-            if (document.getElementById('tier2-cost')) document.getElementById('tier2-cost').innerText = `${t2Cost.toLocaleString('th-TH', {minimumFractionDigits: 2})} บาท`;
-            if (document.getElementById('tier3-used')) document.getElementById('tier3-used').innerText = t3Used.toFixed(2);
-            if (document.getElementById('tier3-cost')) document.getElementById('tier3-cost').innerText = `${t3Cost.toLocaleString('th-TH', {minimumFractionDigits: 2})} บาท`;
-            if (document.getElementById('ft-total-cost')) document.getElementById('ft-total-cost').innerText = `${ftCost.toLocaleString('th-TH', {minimumFractionDigits: 2})} บาท`;
-            if (document.getElementById('total-bill-grand')) document.getElementById('total-bill-grand').innerText = `${grandTotalBill.toLocaleString('th-TH', {minimumFractionDigits: 2})} บาท`;
-            if (document.getElementById('val-est-cost') && selectedVal === 'current') document.getElementById('val-est-cost').innerText = grandTotalBill.toLocaleString('th-TH', {maximumFractionDigits: 2});
-            if (document.getElementById('val-kwh-month-sub')) document.getElementById('val-kwh-month-sub').innerText = `เดือนนี้ใช้ไป: ${getCurrentMonthSumKwh().toFixed(2)} kWh`;
+      destroyChart('phaseVI');
+      charts.phaseVI = new Chart(document.getElementById('phaseVIChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Va (V)', data: logs.map(l => l.v[0]), borderColor: '#0ea5e9', yAxisID: 'yV', tension: 0.3, pointRadius: 1 },
+            { label: 'Ia (A)', data: logs.map(l => l.i[0]), borderColor: '#10b981', yAxisID: 'yI', tension: 0.3, pointRadius: 1 },
+            { label: 'Ib (A)', data: logs.map(l => l.i[1]), borderColor: '#f59e0b', yAxisID: 'yI', tension: 0.3, pointRadius: 1 },
+            { label: 'Ic (A)', data: logs.map(l => l.i[2]), borderColor: '#ec4899', yAxisID: 'yI', tension: 0.3, pointRadius: 1 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: textColor } } },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 8 }, grid: { color: gridColor } },
+            yV: { type: 'linear', position: 'left', ticks: { color: textColor }, grid: { color: gridColor }, title: { display: true, text: 'Voltage (V)', color: textColor } },
+            yI: { type: 'linear', position: 'right', ticks: { color: textColor }, grid: { drawOnChartArea: false }, title: { display: true, text: 'Current (A)', color: textColor } }
+          }
         }
-
-        function setMainTimeRange(range) {
-            currentMainTimeRange = range;
-            document.querySelectorAll('.range-btn-main').forEach(btn => btn.classList.remove('range-btn-active'));
-            document.getElementById(`main-range-${range}`)?.classList.add('range-btn-active');
-            updateMainChart();
-        }
-
-        function setSubTimeRange(range) {
-            currentSubTimeRange = range;
-            document.querySelectorAll('.range-btn-sub').forEach(btn => btn.classList.remove('range-btn-active'));
-            document.getElementById(`sub-range-${range}`)?.classList.add('range-btn-active');
-            updateSubChart();
-        }
-
-        // กรองข้อมูลตามช่วงเวลาจริงจาก Timestamp (รองรับการเปลี่ยนรอบส่ง On-Peak / Off-Peak)
-        function filterLogsByRange(logs, range) {
-            if (!logs || logs.length === 0) return [];
-
-            let latestMs = 0;
-            for (let i = logs.length - 1; i >= 0; i--) {
-                const ts = parseLogTimestamp(logs[i].date, logs[i].time);
-                if (!isNaN(ts)) {
-                    latestMs = ts;
-                    break;
-                }
-            }
-            if (latestMs === 0) latestMs = Date.now();
-
-            let windowMs = 24 * 3600 * 1000;
-            let maxPoints = 120;
-
-            if (range === '7d') {
-                windowMs = 7 * 24 * 3600 * 1000;
-                maxPoints = 180;
-            } else if (range === '30d') {
-                windowMs = 30 * 24 * 3600 * 1000;
-                maxPoints = 220;
-            }
-
-            const cutoffMs = latestMs - windowMs;
-            const inWindow = logs.filter(log => {
-                const ts = parseLogTimestamp(log.date, log.time);
-                return !isNaN(ts) && ts >= cutoffMs;
-            });
-
-            const targetLogs = inWindow.length > 0 ? inWindow : logs.slice(-96);
-            if (targetLogs.length <= maxPoints) return targetLogs;
-
-            const step = Math.ceil(targetLogs.length / maxPoints);
-            const sampled = [];
-            for (let i = 0; i < targetLogs.length; i += step) {
-                sampled.push(targetLogs[i]);
-            }
-            if (sampled[sampled.length - 1] !== targetLogs[targetLogs.length - 1]) {
-                sampled.push(targetLogs[targetLogs.length - 1]);
-            }
-            return sampled;
-        }
-
-        function updateMainChart() {
-            if (!realtimeChartInstance) return;
-            const labels = [];
-            const values = [];
-
-            const filtered = filterLogsByRange(historicalLogs, currentMainTimeRange);
-
-            if (filtered.length > 0) {
-                filtered.forEach(log => {
-                    labels.push(formatCleanTime(log.time, log.date, currentMainTimeRange));
-                    values.push(parseFloat(log.power_main || 0) || 0);
-                });
-            } else {
-                labels.push(realData.time || 'ปัจจุบัน');
-                values.push(realData.powerTotal);
-            }
-
-            realtimeChartInstance.data.labels = labels;
-            realtimeChartInstance.data.datasets[0].data = values;
-            realtimeChartInstance.update('none');
-        }
-
-        // อัปเดตกราฟวงจรย่อยโดยไม่ทำลาย Chart Instance เดิม (ไม่กระพริบและจำค่าที่กดซ่อนเส้นได้)
-        function updateSubChart() {
-            if (!subcircuitBarChartInstance) return;
-
-            const filtered = filterLogsByRange(historicalLogs, currentSubTimeRange);
-
-            const labels = filtered.length > 0 
-                ? filtered.map(l => formatCleanTime(l.time, l.date, currentSubTimeRange)) 
-                : [realData.time || 'ปัจจุบัน'];
-            
-            subcircuitBarChartInstance.data.labels = labels;
-
-            realData.cts.forEach((ct, index) => {
-                const name = systemConfig.ctNames[`ct${ct.id}`] || ct.name;
-                const dataPoints = filtered.length > 0 
-                    ? filtered.map(l => (l.sub_circuits ? parseFloat(l.sub_circuits[`ct${ct.id}_w`]) || 0 : 0))
-                    : [ct.power];
-
-                if (subcircuitBarChartInstance.data.datasets[index]) {
-                    subcircuitBarChartInstance.data.datasets[index].label = `CT${ct.id} ${name}`;
-                    subcircuitBarChartInstance.data.datasets[index].data = dataPoints;
-                    subcircuitBarChartInstance.data.datasets[index].pointRadius = currentSubTimeRange === '24h' ? 2 : 1;
-                }
-            });
-
-            subcircuitBarChartInstance.update('none');
-        }
-
-        function syncSettingsToUI() {
-            document.getElementById('cfg-v-max').value = systemConfig.vMax;
-            document.getElementById('cfg-v-min').value = systemConfig.vMin;
-            document.getElementById('cfg-i-max').value = systemConfig.iMax;
-            document.getElementById('cfg-freq-max').value = systemConfig.freqMax;
-            document.getElementById('cfg-freq-min').value = systemConfig.freqMin;
-
-            document.getElementById('cfg-interval-onpeak').value = systemConfig.onPeakInterval;
-            document.getElementById('cfg-interval-offpeak').value = systemConfig.offPeakInterval;
-            document.getElementById('cfg-gas-url').value = systemConfig.gasUrl;
-
-            document.getElementById('cfg-line-enable').checked = systemConfig.lineEnable;
-            const lineInput = document.getElementById('cfg-line-token');
-            if (systemConfig.lineToken === "********") {
-                lineInput.value = "";
-                lineInput.placeholder = "🔒 บันทึก Token ไว้แล้ว (เว้นว่างหากไม่เปลี่ยน)";
-            } else {
-                lineInput.value = systemConfig.lineToken || "";
-            }
-
-            document.getElementById('cfg-telegram-enable').checked = systemConfig.telegramEnable;
-            const tgBotInput = document.getElementById('cfg-telegram-bot');
-            if (systemConfig.telegramBotToken === "********") {
-                tgBotInput.value = "";
-                tgBotInput.placeholder = "🔒 บันทึก Bot Token ไว้แล้ว";
-            } else {
-                tgBotInput.value = systemConfig.telegramBotToken || "";
-            }
-
-            const tgChatInput = document.getElementById('cfg-telegram-chat');
-            if (systemConfig.telegramChatId === "********") {
-                tgChatInput.value = "";
-                tgChatInput.placeholder = "🔒 บันทึก Chat ID ไว้แล้ว";
-            } else {
-                tgChatInput.value = systemConfig.telegramChatId || "";
-            }
-
-            document.getElementById('cfg-firstsend-enable').checked = systemConfig.firstSendEnable;
-            document.getElementById('cfg-firstsend-msg').value = systemConfig.firstSendMsg;
-
-            if (document.getElementById('cfg-morning-report-msg')) document.getElementById('cfg-morning-report-msg').value = systemConfig.morningReportMsg;
-            if (document.getElementById('cfg-timer-morning-report')) document.getElementById('cfg-timer-morning-report').value = systemConfig.timerMorningReport;
-
-            if (document.getElementById('cfg-daily-report-msg')) document.getElementById('cfg-daily-report-msg').value = systemConfig.dailyReportMsg;
-            if (document.getElementById('cfg-timer-daily-report')) document.getElementById('cfg-timer-daily-report').value = systemConfig.timerDailyReport;
-
-            document.getElementById('cfg-rate-t1').value = systemConfig.rateTier1;
-            document.getElementById('cfg-rate-t2').value = systemConfig.rateTier2;
-            document.getElementById('cfg-rate-t3').value = systemConfig.rateTier3;
-
-            for (let i = 1; i <= 6; i++) {
-                if (document.getElementById(`cfg-ct${i}-name`)) document.getElementById(`cfg-ct${i}-name`).value = systemConfig.ctNames[`ct${i}`];
-                if (document.getElementById(`cfg-ct${i}-warn`)) document.getElementById(`cfg-ct${i}-warn`).value = systemConfig.ctWarns[`ct${i}`];
-            }
-        }
-
-        function openLoginModal() {
-            const modal = document.getElementById('login-modal');
-            if (modal) {
-                modal.classList.remove('hidden');
-                document.getElementById('login-password-input').value = '';
-                document.getElementById('login-error-msg').classList.add('hidden');
-                setTimeout(() => document.getElementById('login-password-input').focus(), 100);
-            }
-        }
-
-        function closeLoginModal() {
-            const modal = document.getElementById('login-modal');
-            if (modal) modal.classList.add('hidden');
-        }
-
-        function submitAdminLogin() {
-            const passInput = document.getElementById('login-password-input').value;
-            if (passInput === ADMIN_PASSWORD_REQ) {
-                isAdminLoggedIn = true;
-                closeLoginModal();
-                document.getElementById('admin-badge-text').innerText = "Admin: ออนไลน์";
-                document.getElementById('settings-lock-screen').classList.add('hidden');
-                document.getElementById('settings-authorized-panel').classList.remove('hidden');
-                switchTab('settings');
-            } else {
-                document.getElementById('login-error-msg').classList.remove('hidden');
-            }
-        }
-
-        function adminLogout() {
-            isAdminLoggedIn = false;
-            document.getElementById('admin-badge-text').innerText = "เข้าสู่ระบบ Admin";
-            document.getElementById('settings-lock-screen').classList.remove('hidden');
-            document.getElementById('settings-authorized-panel').classList.add('hidden');
-            switchTab('dashboard');
-        }
-
-        function switchTab(tabId) {
-            if (tabId === 'settings' && !isAdminLoggedIn) {
-                openLoginModal();
-                return;
-            }
-
-            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
-            document.querySelectorAll('.nav-btn').forEach(btn => {
-                btn.classList.remove('bg-sky-500', 'text-white', 'shadow-md');
-                btn.classList.add('text-slate-400');
-            });
-            document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-                btn.classList.remove('text-sky-400', 'font-semibold');
-                btn.classList.add('text-slate-400');
-            });
-
-            const activeTab = document.getElementById(`tab-${tabId}`);
-            if (activeTab) activeTab.classList.remove('hidden');
-            
-            const activeNav = document.getElementById(`nav-${tabId}`);
-            if (activeNav) {
-                activeNav.classList.remove('text-slate-400');
-                activeNav.classList.add('bg-sky-500', 'text-white', 'shadow-md');
-            }
-
-            const activeMobileNav = document.getElementById(`mobile-nav-${tabId}`);
-            if (activeMobileNav) {
-                activeMobileNav.classList.remove('text-slate-400');
-                activeMobileNav.classList.add('text-sky-400', 'font-semibold');
-            }
-
-            setTimeout(() => {
-                if (tabId === 'dashboard' && realtimeChartInstance) realtimeChartInstance.resize();
-                if (tabId === 'subcircuits' && subcircuitBarChartInstance) subcircuitBarChartInstance.resize();
-                if (tabId === 'tariff' && costPieChartInstance) costPieChartInstance.resize();
-            }, 50);
-        }
-
-        function initCharts() {
-            try {
-                const ctxRealtime = document.getElementById('realtimeChart')?.getContext('2d');
-                if (ctxRealtime) {
-                    realtimeChartInstance = new Chart(ctxRealtime, {
-                        type: 'line',
-                        data: { labels: [], datasets: [{ label: 'กำลังไฟฟ้ารวม Main จาก Google Sheets (W)', data: [], borderColor: '#0ea5e9', backgroundColor: 'rgba(14, 165, 233, 0.12)', fill: true, tension: 0.3, borderWidth: 2, pointRadius: 2 }] },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: { legend: { labels: { color: '#94a3b8', font: { family: 'Prompt', size: 11 } } } },
-                            scales: {
-                                x: { grid: { color: 'rgba(51, 65, 85, 0.3)' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
-                                y: { grid: { color: 'rgba(51, 65, 85, 0.3)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
-                            }
-                        }
-                    });
-                }
-
-                const ctxSub = document.getElementById('subcircuitBarChart')?.getContext('2d');
-                if (ctxSub) {
-                    subcircuitBarChartInstance = new Chart(ctxSub, {
-                        type: 'line',
-                        data: {
-                            labels: [],
-                            datasets: realData.cts.map((ct, index) => ({
-                                label: `CT${ct.id} ${systemConfig.ctNames[`ct${ct.id}`] || ct.name}`,
-                                data: [],
-                                borderColor: chartColors[index],
-                                backgroundColor: chartColors[index],
-                                borderWidth: 2,
-                                tension: 0.3,
-                                pointRadius: 2,
-                                fill: false
-                            }))
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'top', labels: { color: '#cbd5e1', font: { family: 'Prompt', size: 10 } } }
-                            },
-                            scales: {
-                                x: { grid: { color: 'rgba(51, 65, 85, 0.25)' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
-                                y: { beginAtZero: true, grid: { color: 'rgba(51, 65, 85, 0.30)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
-                            }
-                        }
-                    });
-                }
-
-                const ctxPie = document.getElementById('costDistributionChart')?.getContext('2d');
-                if (ctxPie) {
-                    costPieChartInstance = new Chart(ctxPie, {
-                        type: 'doughnut',
-                        data: {
-                            labels: realData.cts.map(c => `CT${c.id} ${systemConfig.ctNames[`ct${c.id}`] || c.name}`),
-                            datasets: [{
-                                data: realData.cts.map(c => c.power),
-                                backgroundColor: chartColors,
-                                borderColor: '#1e293b',
-                                borderWidth: 2
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'bottom', labels: { color: '#94a3b8', font: { size: 10, family: 'Prompt' } } }
-                            }
-                        }
-                    });
-                }
-            } catch (err) {
-                console.error("Chart initialization error:", err);
-            }
-        }
-
-        function updateDashboardUI() {
-            document.getElementById('val-voltage').innerText = realData.voltage.toFixed(1);
-
-            const vStatusEl = document.getElementById('status-voltage-text');
-            if (vStatusEl) {
-                if (realData.voltage <= 0) {
-                    vStatusEl.className = "text-[10px] text-slate-400 mt-0.5 truncate";
-                    vStatusEl.innerHTML = `<i class="fa-solid fa-circle-minus"></i> รอสัญญาณแรงดัน`;
-                } else if (realData.voltage > systemConfig.vMax) {
-                    vStatusEl.className = "text-[10px] text-rose-400 font-semibold mt-0.5 truncate";
-                    vStatusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> แรงดันสูงเกิน (${systemConfig.vMax}V)`;
-                } else if (realData.voltage < systemConfig.vMin) {
-                    vStatusEl.className = "text-[10px] text-amber-400 font-semibold mt-0.5 truncate";
-                    vStatusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> แรงดันตกต่ำกว่า (${systemConfig.vMin}V)`;
-                } else {
-                    vStatusEl.className = "text-[10px] text-emerald-400 mt-0.5 truncate";
-                    vStatusEl.innerHTML = `<i class="fa-solid fa-circle-check"></i> ปกติ (${systemConfig.vMin}-${systemConfig.vMax}V)`;
-                }
-            }
-
-            document.getElementById('val-current-total').innerText = realData.currentTotal.toFixed(2);
-            document.getElementById('val-power-total').innerText = Math.round(realData.powerTotal).toLocaleString('th-TH');
-            document.getElementById('val-power-kw').innerText = `${(realData.powerTotal / 1000).toFixed(2)} kW`;
-            document.getElementById('val-pf').innerText = realData.pf.toFixed(2);
-            document.getElementById('val-freq').innerText = `${realData.freq.toFixed(1)} Hz`;
-            document.getElementById('val-kwh-total').innerText = realData.kwhTotal.toFixed(2);
-            if (document.getElementById('val-kwh-month-sub')) {
-                document.getElementById('val-kwh-month-sub').innerText = `เดือนนี้ใช้ไป: ${getCurrentMonthSumKwh().toFixed(2)} kWh`;
-            }
-
-            let ctCardsHtml = '';
-            realData.cts.forEach(ct => {
-                const name = systemConfig.ctNames[`ct${ct.id}`] || ct.name;
-                const warnLimit = systemConfig.ctWarns[`ct${ct.id}`] || 15;
-                const isOverCurrent = ct.current > warnLimit;
-
-                ctCardsHtml += `
-                    <div class="bg-slate-900/70 p-2 rounded-xl border ${isOverCurrent ? 'border-rose-500/80 bg-rose-950/20' : 'border-slate-800'} flex items-center justify-between text-xs">
-                        <div class="flex items-center gap-2">
-                            <span class="w-5 h-5 rounded ${isOverCurrent ? 'bg-rose-500/20 text-rose-400' : 'bg-sky-500/10 text-sky-400'} font-bold text-[10px] flex items-center justify-center border border-slate-700">CT${ct.id}</span>
-                            <div>
-                                <div class="text-slate-200 font-medium truncate max-w-[120px]">${name}</div>
-                                <div class="text-[9px] text-slate-400">เตือน: ${warnLimit}A</div>
-                            </div>
-                        </div>
-                        <div class="text-right">
-                            <div class="font-mono ${isOverCurrent ? 'text-rose-400 font-bold' : 'text-emerald-400 font-semibold'}">${ct.current.toFixed(2)} A</div>
-                            <div class="text-[9px] text-slate-400">${ct.power} W</div>
-                        </div>
-                    </div>
-                `;
-            });
-            if (document.getElementById('ct-cards-container')) document.getElementById('ct-cards-container').innerHTML = ctCardsHtml;
-
-            let subGridHtml = '';
-            let subPowerSum = 0;
-
-            realData.cts.forEach((ct) => {
-                subPowerSum += ct.power;
-                const name = systemConfig.ctNames[`ct${ct.id}`] || ct.name;
-                const warnLimit = systemConfig.ctWarns[`ct${ct.id}`] || 15;
-                const isOverCurrent = ct.current > warnLimit;
-
-                subGridHtml += `
-                    <div class="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-l-4 ${isOverCurrent ? 'border-rose-500' : 'border-sky-500'} space-y-2">
-                        <div class="flex justify-between items-start">
-                            <div>
-                                <span class="text-[9px] font-bold text-slate-400">CT CH ${ct.id} (GPIO ${ct.gpio})</span>
-                                <h4 class="text-xs sm:text-sm font-bold text-white truncate max-w-[140px]">${name}</h4>
-                            </div>
-                            <span class="px-1.5 py-0.5 rounded text-[9px] ${isOverCurrent ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-slate-800 text-slate-300 border-slate-700'} border">Warn: ${warnLimit}A</span>
-                        </div>
-                        <div class="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/80">
-                            <div>
-                                <span class="text-slate-400 text-[9px] block">กระแสไฟฟ้า</span>
-                                <span class="text-base sm:text-lg font-bold ${isOverCurrent ? 'text-rose-400' : 'text-emerald-400'} font-mono">${ct.current.toFixed(2)} A</span>
-                            </div>
-                            <div>
-                                <span class="text-slate-400 text-[9px] block">กำลังไฟฟ้า</span>
-                                <span class="text-base sm:text-lg font-bold text-sky-400 font-mono">${ct.power} W</span>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            });
-
-            if (document.getElementById('sub-total-power')) document.getElementById('sub-total-power').innerText = `${subPowerSum.toLocaleString()} W`;
-            if (document.getElementById('subcircuits-detail-grid')) document.getElementById('subcircuits-detail-grid').innerHTML = subGridHtml;
-
-            if (costPieChartInstance) {
-                costPieChartInstance.data.labels = realData.cts.map(c => `CT${c.id} ${systemConfig.ctNames[`ct${c.id}`] || c.name}`);
-                costPieChartInstance.data.datasets[0].data = realData.cts.map(c => c.power);
-                costPieChartInstance.update('none');
-            }
-        }
-
-        async function saveAllSettings() {
-            systemConfig.vMax = parseFloat(document.getElementById('cfg-v-max').value) || 230;
-            systemConfig.vMin = parseFloat(document.getElementById('cfg-v-min').value) || 190;
-            systemConfig.iMax = parseFloat(document.getElementById('cfg-i-max').value) || 30;
-            systemConfig.freqMax = parseFloat(document.getElementById('cfg-freq-max').value) || 52;
-            systemConfig.freqMin = parseFloat(document.getElementById('cfg-freq-min').value) || 40;
-
-            systemConfig.onPeakInterval = parseInt(document.getElementById('cfg-interval-onpeak').value, 10) || 15;
-            systemConfig.offPeakInterval = parseInt(document.getElementById('cfg-interval-offpeak').value, 10) || 30;
-            const inputUrl = (document.getElementById('cfg-gas-url').value || "").trim();
-            systemConfig.gasUrl = inputUrl || DEFAULT_GAS_URL;
-
-            systemConfig.lineEnable = document.getElementById('cfg-line-enable').checked;
-            const newLineToken = document.getElementById('cfg-line-token').value.trim();
-            if (newLineToken !== "") systemConfig.lineToken = newLineToken;
-
-            systemConfig.telegramEnable = document.getElementById('cfg-telegram-enable').checked;
-            const newTgBot = document.getElementById('cfg-telegram-bot').value.trim();
-            if (newTgBot !== "") systemConfig.telegramBotToken = newTgBot;
-
-            const newTgChat = document.getElementById('cfg-telegram-chat').value.trim();
-            if (newTgChat !== "") systemConfig.telegramChatId = newTgChat;
-
-            systemConfig.firstSendEnable = document.getElementById('cfg-firstsend-enable').checked;
-            systemConfig.firstSendMsg = document.getElementById('cfg-firstsend-msg').value;
-
-            systemConfig.morningReportMsg = document.getElementById('cfg-morning-report-msg').value;
-            systemConfig.timerMorningReport = document.getElementById('cfg-timer-morning-report').value;
-
-            systemConfig.dailyReportMsg = document.getElementById('cfg-daily-report-msg').value;
-            systemConfig.timerDailyReport = document.getElementById('cfg-timer-daily-report').value;
-
-            systemConfig.rateTier1 = parseFloat(document.getElementById('cfg-rate-t1').value) || 3.2484;
-            systemConfig.rateTier2 = parseFloat(document.getElementById('cfg-rate-t2').value) || 4.2218;
-            systemConfig.rateTier3 = parseFloat(document.getElementById('cfg-rate-t3').value) || 4.4217;
-
-            for (let i = 1; i <= 6; i++) {
-                systemConfig.ctNames[`ct${i}`] = document.getElementById(`cfg-ct${i}-name`).value;
-                systemConfig.ctWarns[`ct${i}`] = parseFloat(document.getElementById(`cfg-ct${i}-warn`).value) || 15;
-            }
-
-            const payload = {
-                action: "saveSettings",
-                data: {
-                    "Voltage(rms)MAX_Warn": systemConfig.vMax,
-                    "Voltage(rms)min_Warn": systemConfig.vMin,
-                    "Current(PZEM) Max_Warn": systemConfig.iMax,
-                    "Frequency (Hz)MAX_Warn": systemConfig.freqMax,
-                    "Frequency (Hz)min_Warn": systemConfig.freqMin,
-                    "Log_Interval_OnPeak": systemConfig.onPeakInterval,
-                    "Log_Interval_OffPeak": systemConfig.offPeakInterval,
-                    "LINE_Messaging_API_Enable": systemConfig.lineEnable,
-                    "LINE_Messaging_API_Token": systemConfig.lineToken,
-                    "Telegram_Bot_Enable": systemConfig.telegramEnable,
-                    "Telegram_Bot_Token": systemConfig.telegramBotToken,
-                    "Telegram_Chat_ID": systemConfig.telegramChatId,
-                    "First_Boot_Alert_Enable": systemConfig.firstSendEnable,
-                    "First_Boot_Message": systemConfig.firstSendMsg,
-                    "Morning_Report": systemConfig.morningReportMsg,
-                    "Timer_Morning_Report": systemConfig.timerMorningReport,
-                    "Daily_Report": systemConfig.dailyReportMsg,
-                    "Timer_Daily_Report": systemConfig.timerDailyReport,
-                    "Tariff_Tier1_Rate": systemConfig.rateTier1,
-                    "Tariff_Tier2_Rate": systemConfig.rateTier2,
-                    "Tariff_Tier3_Rate": systemConfig.rateTier3,
-                    "CT1_Name": systemConfig.ctNames.ct1, "CT1_Warn": systemConfig.ctWarns.ct1,
-                    "CT2_Name": systemConfig.ctNames.ct2, "CT2_Warn": systemConfig.ctWarns.ct2,
-                    "CT3_Name": systemConfig.ctNames.ct3, "CT3_Warn": systemConfig.ctWarns.ct3,
-                    "CT4_Name": systemConfig.ctNames.ct4, "CT4_Warn": systemConfig.ctWarns.ct4,
-                    "CT5_Name": systemConfig.ctNames.ct5, "CT5_Warn": systemConfig.ctWarns.ct5,
-                    "CT6_Name": systemConfig.ctNames.ct6, "CT6_Warn": systemConfig.ctWarns.ct6
-                }
-            };
-
-            const statusMsg = document.getElementById('save-status-msg');
-            const saveBtn = document.getElementById('btn-save-settings');
-            if (statusMsg) statusMsg.innerText = "กำลังส่งข้อมูลไปบันทึกที่ Google Sheets...";
-            if (saveBtn) saveBtn.disabled = true;
-
-            try {
-                const response = await fetch(systemConfig.gasUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify(payload)
-                });
-                const result = await response.json();
-                
-                if (result.status === "success") {
-                    if (statusMsg) statusMsg.innerText = "✅ บันทึกการตั้งค่าลง Google Sheets เรียบร้อยแล้ว!";
-                    updateDashboardUI();
-                    calculateTariffForMonth(document.getElementById('tariff-month-select')?.value || 'current');
-                    alert("บันทึกการตั้งค่าลง Google Sheets เรียบร้อยแล้ว!");
-                } else {
-                    if (statusMsg) statusMsg.innerText = "❌ บันทึกไม่สำเร็จ: " + (result.message || "");
-                    alert("บันทึกไม่สำเร็จ: " + (result.message || "เกิดข้อผิดพลาด"));
-                }
-            } catch (err) {
-                console.error(err);
-                if (statusMsg) statusMsg.innerText = "❌ เกิดข้อผิดพลาดในการเชื่อมต่อ Google Sheets (ตรวจสอบการ Deploy Web App เป็น Everyone)";
-                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-            } finally {
-                if (saveBtn) saveBtn.disabled = false;
-            }
-        }
-    </script>
+      });
+    }
+
+    function renderHistory() {
+      const tbody = document.getElementById('history-tbody');
+      const rev = [...(cachedData.logs || [])].reverse();
+      const d = cachedData.devices.find(x => x.deviceId === currentDeviceId);
+      if (d) {
+        document.getElementById('hist-dev-label').textContent = `${d.deviceId} - ${d.deviceName}`;
+      }
+      document.getElementById('hist-subtitle').textContent = `แสดงข้อมูลจำลองย้อนหลัง ${rev.length} รายการ (ช่วงเวลา ${currentDays === 1 ? '24 ชั่วโมง' : currentDays + ' วัน'})`;
+
+      tbody.innerHTML = rev.map(l => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/50">
+          <td class="p-2.5 font-mono">${l.timestamp}</td>
+          <td class="p-2.5 font-semibold text-emerald-600 dark:text-emerald-400">${l.deviceId}</td>
+          <td class="p-2.5 font-mono">${l.v.map(x => x.toFixed(1)).join(' / ')}</td>
+          <td class="p-2.5 font-mono">${l.i.map(x => x.toFixed(2)).join(' / ')}</td>
+          <td class="p-2.5 font-mono font-bold">${l.totalW.toLocaleString('en-US', {minimumFractionDigits: 1})}</td>
+          <td class="p-2.5 font-mono">${l.totalKva.toFixed(2)} / ${l.totalKvar.toFixed(2)}</td>
+          <td class="p-2.5 font-mono">${l.avgPf.toFixed(2)}</td>
+          <td class="p-2.5 font-mono">${l.freq.toFixed(2)}</td>
+          <td class="p-2.5 font-mono font-bold text-amber-600 dark:text-amber-400">${l.energy.toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
+        </tr>`).join('');
+    }
+
+    function exportCSV() {
+      const logs = cachedData.logs || [];
+      if (!logs.length) return;
+      let csv = '\uFEFFTimestamp,Device_ID,Va,Vb,Vc,Ia,Ib,Ic,Pa_W,Pb_W,Pc_W,Total_W,Total_kVA,Total_kVAr,Avg_PF,Freq_Hz,Active_kWh,Reactive_kVarh,Apparent_kVAh\n';
+      logs.forEach(l => {
+        csv += `${l.timestamp},${l.deviceId},${l.v.join(',')},${l.i.join(',')},${l.p.join(',')},${l.totalW},${l.totalKva},${l.totalKvar},${l.avgPf},${l.freq},${l.energy},${l.renergy},${l.aenergy}\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `PZEM_6L24_${currentDeviceId}_${currentDays}d.csv`;
+      a.click();
+    }
+
+    window.onload = () => {
+      loadData();
+      setInterval(() => loadData(false), 30000);
+    };
+  </script>
 </body>
 </html>
